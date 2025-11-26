@@ -1,0 +1,1885 @@
+import React, { useState, useMemo } from 'react';
+import { 
+  MapPin, 
+  Users, 
+  Search, 
+  X, 
+  Check, 
+  Wifi, 
+  Monitor, 
+  Mic, 
+  Coffee,
+  Info,
+  DollarSign,
+  Maximize,
+  Phone,
+  Mail,
+  Building,
+  Tent,
+  Camera,
+  Waves,
+  Sun,
+  Cloud,
+  Trophy,
+  Ticket,
+  Music,
+  Piano,
+  Plane, 
+  BookOpen 
+} from 'lucide-react';
+
+// --- 模擬數據 (Mock Data) - 全台終極完整版 (Fixed & Cleaned) ---
+const VENUE_DATA = [
+  // ================= 台北市 - 頂級飯店與會館 Taipei Luxury Hotels =================
+  {
+    id: 5001,
+    name: "台北文華東方酒店 - 大宴會廳",
+    city: "台北市",
+    district: "松山區",
+    environment: "室內",
+    type: "婚宴/大型活動",
+    minCapacity: 300,
+    maxCapacity: 1000,
+    price: "500,000",
+    priceUnit: "每場次",
+    size: "400坪",
+    description: "台北最頂級的奢華場地，歐式宮廷風格設計，挑高七米無柱空間。提供米其林級餐飲服務，是政商名流舉辦世紀婚禮的首選。",
+    amenities: ["宮廷裝潢", "專屬車道", "米其林餐飲", "新娘管家", "豪華客房"],
+    image: "https://images.unsplash.com/photo-1542314831-068cd1dbfeeb?auto=format&fit=crop&q=80&w=800"
+  },
+  {
+    id: 5002,
+    name: "台北寒舍艾美酒店 - 宴會廳",
+    city: "台北市",
+    district: "信義區",
+    environment: "室內",
+    type: "婚宴/大型活動",
+    minCapacity: 200,
+    maxCapacity: 800,
+    price: "380,000",
+    priceUnit: "每場次",
+    size: "300坪",
+    description: "結合藝術與時尚的當代設計風格，位於信義區精華地段。以精緻的粵菜料理與細膩服務著稱。",
+    amenities: ["當代藝術", "寒舍食譜", "全屏投影", "捷運直達", "空中花園"],
+    image: "https://images.unsplash.com/photo-1519167758481-83f550bb49b3?auto=format&fit=crop&q=80&w=800"
+  },
+  {
+    id: 5003,
+    name: "台北喜來登大飯店 - 祿廳",
+    city: "台北市",
+    district: "中正區",
+    environment: "室內",
+    type: "商業會議",
+    minCapacity: 50,
+    maxCapacity: 200,
+    price: "60,000",
+    priceUnit: "每時段",
+    size: "80坪",
+    description: "交通位置極佳，鄰近行政院與台北車站。沈穩典雅的中式風格，適合舉辦官方記者會、學術研討會。",
+    amenities: ["捷運出口", "中式桌宴", "投影設備", "貴賓休息室", "停車服務"],
+    image: "https://images.unsplash.com/photo-1560448204-e02f11c3d0e2?auto=format&fit=crop&q=80&w=800"
+  },
+  {
+    id: 5004,
+    name: "晶宴會館 - 日光香頌",
+    city: "台北市",
+    district: "中山區",
+    environment: "室內",
+    type: "婚宴/大型活動",
+    minCapacity: 150,
+    maxCapacity: 450,
+    price: "150,000",
+    priceUnit: "每場次",
+    size: "180坪",
+    description: "以純白教堂風格設計的宴會空間，採光極佳。專為婚宴打造的劇場式舞台，讓新人成為全場焦點。",
+    amenities: ["劇場舞台", "婚禮企劃", "主題佈置", "香檳塔", "新娘房"],
+    image: "https://images.unsplash.com/photo-1510076857177-7470076d4098?auto=format&fit=crop&q=80&w=800"
+  },
+  {
+    id: 1,
+    name: "台北君悅酒店 - 凱悅廳",
+    city: "台北市",
+    district: "信義區",
+    environment: "室內",
+    type: "婚宴/大型活動",
+    minCapacity: 300,
+    maxCapacity: 1200,
+    price: "350,000",
+    priceUnit: "每場次",
+    size: "350坪",
+    description: "信義區指標性五星飯店，無柱挑高宴會廳氣派非凡。適合大型國際會議、世紀婚禮、企業年會。",
+    amenities: ["同步口譯", "千萬音響", "新娘管家", "五星餐飲", "代客泊車"],
+    image: "https://images.unsplash.com/photo-1519167758481-83f550bb49b3?auto=format&fit=crop&q=80&w=800"
+  },
+  {
+    id: 2,
+    name: "台北萬豪酒店 - Grand Ballroom",
+    city: "台北市",
+    district: "中山區",
+    environment: "室內",
+    type: "婚宴/大型活動",
+    minCapacity: 500,
+    maxCapacity: 1200,
+    price: "450,000",
+    priceUnit: "每場次",
+    size: "450坪",
+    description: "全台最大的星級飯店宴會廳之一，無柱挑高9.9米。擁有全台最大升降舞台與劇院級音響。",
+    amenities: ["升降舞台", "劇院音響", "大型貨梯", "車展進車", "空中花園"],
+    image: "https://images.unsplash.com/photo-1469334031218-e382a71b716b?auto=format&fit=crop&q=80&w=800"
+  },
+
+  // ================= 新北市 - 熱門婚宴與會議 New Taipei =================
+  {
+    id: 5005,
+    name: "Mega 50 - 鼎鼎宴會廳",
+    city: "新北市",
+    district: "板橋區",
+    environment: "室內",
+    type: "婚宴/大型活動",
+    minCapacity: 100,
+    maxCapacity: 400,
+    price: "180,000",
+    priceUnit: "每場次",
+    size: "200坪",
+    description: "位於新北第一高樓48樓，擁有環繞全景落地窗，俯瞰雙北夜景。是新北視野最好的景觀宴會廳。",
+    amenities: ["高空景觀", "雲端花園", "多媒體牆", "港式餐飲", "捷運連通"],
+    image: "https://images.unsplash.com/photo-1522071820081-009f0129c71c?auto=format&fit=crop&q=80&w=800"
+  },
+  {
+    id: 5006,
+    name: "板橋凱撒大飯店 - 如意廳",
+    city: "新北市",
+    district: "板橋區",
+    environment: "室內",
+    type: "商業會議",
+    minCapacity: 30,
+    maxCapacity: 100,
+    price: "20,000",
+    priceUnit: "每時段",
+    size: "50坪",
+    description: "精緻典雅的會議空間，適合中小型商務研討、教育訓練。提供高品質的茶歇與投影設備。",
+    amenities: ["電子看板", "無線投影", "會議茶點", "無邊際泳池", "住宿優惠"],
+    image: "https://images.unsplash.com/photo-1517457373958-b7bdd4587205?auto=format&fit=crop&q=80&w=800"
+  },
+  {
+    id: 7,
+    name: "新板希爾頓 - 宴會樓",
+    city: "新北市",
+    district: "板橋區",
+    environment: "室內",
+    type: "婚宴/大型活動",
+    minCapacity: 200,
+    maxCapacity: 800,
+    price: "250,000",
+    priceUnit: "每場次",
+    size: "300坪",
+    description: "新北首間國際五星飯店，獨棟宴會廳設計。橋型光廊設計極具現代感，鄰近三鐵共構板橋站。",
+    amenities: ["全區無柱", "360度投影", "新娘套房", "住宿優惠", "空中花園"],
+    image: "https://images.unsplash.com/photo-1561563606-538a74e2d313?auto=format&fit=crop&q=80&w=800"
+  },
+
+  // ================= 桃竹苗 - 渡假與商務 Taoyuan, Hsinchu, Miaoli =================
+  {
+    id: 5007,
+    name: "古華花園飯店 - 國際廳",
+    city: "桃園市",
+    district: "中壢區",
+    environment: "室內",
+    type: "商業會議",
+    minCapacity: 80,
+    maxCapacity: 300,
+    price: "50,000",
+    priceUnit: "半日",
+    size: "120坪",
+    description: "鄰近中壢夜市與機場捷運，交通便利。歐式典雅風格，適合在地企業舉辦尾牙、春酒或研討會。",
+    amenities: ["免費停車", "中西式餐飲", "舞台音響", "會議設備", "夜市鄰近"],
+    image: "https://images.unsplash.com/photo-1556761175-5973dc0f32e7?auto=format&fit=crop&q=80&w=800"
+  },
+  {
+    id: 5008,
+    name: "新竹煙波大飯店 - 湖濱館",
+    city: "新竹市",
+    district: "東區",
+    environment: "室內",
+    type: "婚宴/大型活動",
+    minCapacity: 300,
+    maxCapacity: 1000,
+    price: "250,000",
+    priceUnit: "每場次",
+    size: "350坪",
+    description: "鄰近青草湖，風景優美。擁有桃竹苗地區最大的宴會場地，適合大型企業家庭日、戶外草地婚禮。",
+    amenities: ["湖畔景觀", "親子樂園", "大型停車場", "戶外證婚", "度假住宿"],
+    image: "https://images.unsplash.com/photo-1566073771259-6a8506099945?auto=format&fit=crop&q=80&w=800"
+  },
+  {
+    id: 12,
+    name: "新竹國賓 - 國際廳",
+    city: "新竹市",
+    district: "東區",
+    environment: "室內",
+    type: "商業會議",
+    minCapacity: 100,
+    maxCapacity: 400,
+    price: "100,000",
+    priceUnit: "半日",
+    size: "180坪",
+    description: "新竹老字號五星飯店，服務品質有口皆碑。穩重典雅的設計風格，適合學術研討會、企業尾牙。",
+    amenities: ["投影設備", "中西餐飲", "停車折抵", "無障礙坡道", "講台"],
+    image: "https://images.unsplash.com/photo-1560184610-15558d629a43?auto=format&fit=crop&q=80&w=800"
+  },
+
+  // ================= 台中 - 奢華與地標 Taichung =================
+  {
+    id: 5009,
+    name: "台中裕元花園酒店 - 溫莎廣場",
+    city: "台中市",
+    district: "西屯區",
+    environment: "室內",
+    type: "商業會議",
+    minCapacity: 50,
+    maxCapacity: 200,
+    price: "40,000",
+    priceUnit: "每時段",
+    size: "100坪",
+    description: "位於中港交流道旁，交通輻射全台。五星級商務飯店設施，適合跨國企業會議、高階主管培訓。",
+    amenities: ["交通樞紐", "自助餐飲", "商務中心", "健身俱樂部", "豪華客房"],
+    image: "https://images.unsplash.com/photo-1542314831-068cd1dbfeeb?auto=format&fit=crop&q=80&w=800"
+  },
+  {
+    id: 5010,
+    name: "台中福華大飯店 - 福華廳",
+    city: "台中市",
+    district: "西屯區",
+    environment: "室內",
+    type: "婚宴/大型活動",
+    minCapacity: 200,
+    maxCapacity: 600,
+    price: "150,000",
+    priceUnit: "每場次",
+    size: "250坪",
+    description: "台中資深五星品牌，服務親切專業。場地格局方正，適合舉辦中型婚宴、謝師宴、社團交接典禮。",
+    amenities: ["老字號服務", "江浙料理", "平面停車場", "無障礙", "影音設備"],
+    image: "https://images.unsplash.com/photo-1514525253440-b393452e3383?auto=format&fit=crop&q=80&w=800"
+  },
+  {
+    id: 14,
+    name: "台中林酒店 - 寰宇廳",
+    city: "台中市",
+    district: "西屯區",
+    environment: "室內",
+    type: "婚宴/大型活動",
+    minCapacity: 300,
+    maxCapacity: 1000,
+    price: "300,000",
+    priceUnit: "每場次",
+    size: "400坪",
+    description: "極致奢華的杜拜風格，擁有全台最大的宴會廳之一。適合豪華婚禮、大型企業年會、產品發表。",
+    amenities: ["升降舞台", "大型LED", "法拉利紅", "頂級海鮮", "代客泊車"],
+    image: "https://images.unsplash.com/photo-1551632436-cbf8dd354ca8?auto=format&fit=crop&q=80&w=800"
+  },
+
+  // ================= 台南/高雄 - 南部熱情與港灣 Tainan, Kaohsiung =================
+  {
+    id: 5011,
+    name: "台南香格里拉遠東國際大飯店 - 遠東宴會廳",
+    city: "台南市",
+    district: "東區",
+    environment: "室內",
+    type: "婚宴/大型活動",
+    minCapacity: 300,
+    maxCapacity: 1000,
+    price: "300,000",
+    priceUnit: "每場次",
+    size: "330坪",
+    description: "台南最高地標建築，緊鄰台南火車站與成大。圓形宴會廳設計氣勢滂礡，是南台灣頂級婚宴指標。",
+    amenities: ["圓形廳", "火車站旁", "五星住宿", "心型樓梯", "購物中心"],
+    image: "https://images.unsplash.com/photo-1562790351-d273a961e0e9?auto=format&fit=crop&q=80&w=800"
+  },
+  {
+    id: 5012,
+    name: "台南大員皇冠假日酒店 - 宴會廳",
+    city: "台南市",
+    district: "安平區",
+    environment: "室內",
+    type: "商業會議",
+    minCapacity: 100,
+    maxCapacity: 500,
+    price: "120,000",
+    priceUnit: "半日",
+    size: "200坪",
+    description: "鄰近台江國家公園，擁有豐富的自然生態景觀。適合舉辦生態研討會、企業度假會議 (MICE)。",
+    amenities: ["生態景觀", "無柱空間", "最新視聽", "安平老街", "接駁服務"],
+    image: "https://images.unsplash.com/photo-1544124499-58912cbddaad?auto=format&fit=crop&q=80&w=800"
+  },
+  {
+    id: 5013,
+    name: "高雄洲際酒店 - 洲際大宴會廳",
+    city: "高雄市",
+    district: "前鎮區",
+    environment: "室內",
+    type: "婚宴/大型活動",
+    minCapacity: 200,
+    maxCapacity: 700,
+    price: "350,000",
+    priceUnit: "每場次",
+    size: "280坪",
+    description: "高雄最新的國際奢華飯店，引入洲際集團著名的「全息投影」技術。提供沈浸式的視覺饗宴。",
+    amenities: ["全息投影", "智慧燈光", "頂級餐飲", "亞洲新灣區", "港灣景觀"],
+    image: "https://images.unsplash.com/photo-1470229722913-7ea038629638?auto=format&fit=crop&q=80&w=800"
+  },
+  {
+    id: 5014,
+    name: "高雄寒軒國際大飯店 - 國際廳",
+    city: "高雄市",
+    district: "苓雅區",
+    environment: "室內",
+    type: "婚宴/大型活動",
+    minCapacity: 150,
+    maxCapacity: 600,
+    price: "120,000",
+    priceUnit: "每場次",
+    size: "220坪",
+    description: "擁有三面採光的景觀宴會廳，可俯瞰高雄市景。老字號的服務與菜色品質保證，長輩最愛。",
+    amenities: ["高空景觀", "港式飲茶", "旋轉餐廳", "專業婚企", "停車便利"],
+    image: "https://images.unsplash.com/photo-1519225421980-715cb0202128?auto=format&fit=crop&q=80&w=800"
+  },
+  {
+    id: 19,
+    name: "高雄萬豪 - 萬享廳",
+    city: "高雄市",
+    district: "鼓山區",
+    environment: "室內",
+    type: "婚宴/大型活動",
+    minCapacity: 500,
+    maxCapacity: 1500,
+    price: "450,000",
+    priceUnit: "每場次",
+    size: "600坪",
+    description: "高雄最新穎的國際五星級飯店，設備極致豪華。擁有超大型LED螢幕與空中花園禮堂。",
+    amenities: ["空中禮堂", "千萬燈光", "新娘管家", "捷運接駁", "無敵市景"],
+    image: "https://images.unsplash.com/photo-1470229722913-7ea038629638?auto=format&fit=crop&q=80&w=800"
+  },
+
+  // ================= 基隆市 Keelung =================
+  {
+    id: 3001,
+    name: "基隆長榮桂冠酒店 - 彭園會館",
+    city: "基隆市",
+    district: "中正區",
+    environment: "室內",
+    type: "婚宴/大型活動",
+    minCapacity: 200,
+    maxCapacity: 600,
+    price: "150,000",
+    priceUnit: "每場次",
+    size: "200坪",
+    description: "基隆港畔最頂級的五星級飯店，擁有無敵海景視野。彭園會館的湘菜料理聞名遐邇，是基隆婚宴首選。",
+    amenities: ["港景視野", "專業婚企", "湘菜料理", "新娘休息室", "住宿優惠"],
+    image: "https://images.unsplash.com/photo-1566073771259-6a8506099945?auto=format&fit=crop&q=80&w=800"
+  },
+  {
+    id: 3002,
+    name: "國立海洋科技博物館 - 國際會議廳",
+    city: "基隆市",
+    district: "中正區",
+    environment: "室內",
+    type: "商業會議",
+    minCapacity: 100,
+    maxCapacity: 300,
+    price: "40,000",
+    priceUnit: "每時段",
+    size: "150坪",
+    description: "位於潮境公園旁，結合海洋生態與科技的會議空間。適合舉辦學術研討會、教育訓練、科普講座。",
+    amenities: ["階梯座位", "同步口譯", "海洋劇場", "生態導覽", "大型停車場"],
+    image: "https://images.unsplash.com/photo-1544531586-fde5298cdd40?auto=format&fit=crop&q=80&w=800"
+  },
+  {
+    id: 3003,
+    name: "和平島公園 - 景觀平台",
+    city: "基隆市",
+    district: "中正區",
+    environment: "戶外",
+    type: "露營/戶外活動",
+    minCapacity: 50,
+    maxCapacity: 200,
+    price: "30,000",
+    priceUnit: "每日",
+    size: "300坪",
+    description: "擁有世界級的岩石地景與無邊際海景。適合舉辦戶外婚禮、觀星派對、海洋音樂祭。",
+    amenities: ["地質景觀", "海水泳池", "遊客中心", "戶外電力", "餐飲服務"],
+    image: "https://images.unsplash.com/photo-1476514525535-07fb3b4ae5f1?auto=format&fit=crop&q=80&w=800"
+  },
+
+  // ================= 音樂廳 & 藝文展演空間 =================
+  {
+    id: 2001,
+    name: "國家兩廳院 - 國家音樂廳",
+    city: "台北市",
+    district: "中正區",
+    environment: "室內",
+    type: "音樂/藝文展演",
+    minCapacity: 1500,
+    maxCapacity: 2022,
+    price: "200,000",
+    priceUnit: "每時段",
+    size: "1200坪",
+    description: "台灣最高等級的古典音樂殿堂，擁有亞洲最大的管風琴。適合舉辦國際級交響樂團演奏、大型合唱團演出。",
+    amenities: ["管風琴", "史坦威鋼琴", "專業聲學設計", "貴賓包廂", "後台休息室"],
+    image: "https://images.unsplash.com/photo-1514117445516-2ecfc9c4ec90?auto=format&fit=crop&q=80&w=800"
+  },
+  {
+    id: 2002,
+    name: "衛武營國家藝術文化中心 - 音樂廳",
+    city: "高雄市",
+    district: "鳳山區",
+    environment: "室內",
+    type: "音樂/藝文展演",
+    minCapacity: 1000,
+    maxCapacity: 1981,
+    price: "180,000",
+    priceUnit: "每時段",
+    size: "1500坪",
+    description: "全台唯一的葡萄園式座席設計，聽眾被環繞於舞台四周，聲響效果絕佳。適合現代音樂、交響樂演出。",
+    amenities: ["葡萄園式座席", "升降舞台", "管風琴", "錄音室", "無障礙席"],
+    image: "https://images.unsplash.com/photo-1465847899078-b413929f7120?auto=format&fit=crop&q=80&w=800"
+  },
+  {
+    id: 2003,
+    name: "臺中國家歌劇院 - 大劇院",
+    city: "台中市",
+    district: "西屯區",
+    environment: "室內",
+    type: "音樂/藝文展演",
+    minCapacity: 1500,
+    maxCapacity: 2007,
+    price: "220,000",
+    priceUnit: "每時段",
+    size: "1400坪",
+    description: "由伊東豊雄設計的曲牆建築，被譽為世界九大新地標。適合大型歌劇、音樂劇、芭蕾舞劇演出。",
+    amenities: ["樂池", "大型升降舞台", "排練室", "化妝間", "字幕機"],
+    image: "https://images.unsplash.com/photo-1583853332070-07bf60d8ce29?auto=format&fit=crop&q=80&w=800"
+  },
+
+  // ================= Live House & 音樂展演空間 =================
+  {
+    id: 2101,
+    name: "Legacy Taipei 傳 音樂展演空間",
+    city: "台北市",
+    district: "中正區",
+    environment: "室內",
+    type: "Live House",
+    minCapacity: 500,
+    maxCapacity: 1200,
+    price: "120,000",
+    priceUnit: "每場次",
+    size: "250坪",
+    description: "位於華山文創園區內，是台灣最具指標性的 Live House 之一。保留歷史古蹟風貌，適合舉辦樂團專場、中型演唱會。",
+    amenities: ["頂級燈光音響", "舞台桁架", "售票處", "樂手休息室", "吧台"],
+    image: "https://images.unsplash.com/photo-1470225620780-dba8ba36b745?auto=format&fit=crop&q=80&w=800"
+  },
+  {
+    id: 2102,
+    name: "Zepp New Taipei",
+    city: "新北市",
+    district: "新莊區",
+    environment: "室內",
+    type: "Live House",
+    minCapacity: 1000,
+    maxCapacity: 2245,
+    price: "300,000",
+    priceUnit: "每場次",
+    size: "500坪",
+    description: "日本 Sony Music 旗下的國際級展演空間，位於宏匯廣場內。擁有與日本同步的頂級規格設備，是日韓歌手來台首選。",
+    amenities: ["日系聲光設備", "百貨商場共構", "大型貨梯", "VIP包廂", "捷運鄰近"],
+    image: "https://images.unsplash.com/photo-1501386761106-e84b72d13ec2?auto=format&fit=crop&q=80&w=800"
+  },
+  {
+    id: 2103,
+    name: "LIVE WAREHOUSE",
+    city: "高雄市",
+    district: "鹽埕區",
+    environment: "室內",
+    type: "Live House",
+    minCapacity: 200,
+    maxCapacity: 1400,
+    price: "80,000",
+    priceUnit: "每場次",
+    size: "300坪",
+    description: "位於高雄駁二藝術特區，南台灣最重要的搖滾重鎮。分為大庫與小庫兩個空間，適合各類型獨立音樂演出。",
+    amenities: ["專業音響", "駁二特區", "輕軌直達", "後台衛浴", "樂器租借"],
+    image: "https://images.unsplash.com/photo-1514525253440-b393452e3383?auto=format&fit=crop&q=80&w=800"
+  },
+
+  // ================= 特色咖啡廳 & 沙龍 Cafes & Salons =================
+  {
+    id: 2201,
+    name: "女巫店 Witch House",
+    city: "台北市",
+    district: "大安區",
+    environment: "室內",
+    type: "咖啡/小型展演",
+    minCapacity: 30,
+    maxCapacity: 80,
+    price: "15,000",
+    priceUnit: "每場次",
+    size: "30坪",
+    description: "台灣獨立音樂的搖籃，充滿女性主義色彩與獨特風格。適合舉辦不插電演出、小型座談會、桌遊聚會。",
+    amenities: ["桌遊", "特色餐飲", "基本音響", "吉他架", "性別友善"],
+    image: "https://images.unsplash.com/photo-1554118811-1e0d58224f24?auto=format&fit=crop&q=80&w=800"
+  },
+  {
+    id: 2202,
+    name: "市長官邸藝文沙龍",
+    city: "台北市",
+    district: "中正區",
+    environment: "室內",
+    type: "咖啡/小型展演",
+    minCapacity: 20,
+    maxCapacity: 100,
+    price: "5,000",
+    priceUnit: "每小時",
+    size: "60坪",
+    description: "日式古蹟建築改建，擁有優雅的庭園與迴廊。適合舉辦新書發表會、文藝沙龍、品茶會。",
+    amenities: ["日式庭園", "投影設備", "餐飲服務", "古蹟氛圍", "戶外露台"],
+    image: "https://images.unsplash.com/photo-1497215728101-856f4ea42174?auto=format&fit=crop&q=80&w=800"
+  },
+  {
+    id: 2203,
+    name: "光一一個時間",
+    city: "台北市",
+    district: "松山區",
+    environment: "室內",
+    type: "咖啡/小型展演",
+    minCapacity: 10,
+    maxCapacity: 50,
+    price: "3,000",
+    priceUnit: "每小時",
+    size: "40坪",
+    description: "由老宅改建的文青咖啡廳，保留了歲月的痕跡與大面窗景。適合小型展覽、讀書會、手作課程。",
+    amenities: ["手沖咖啡", "老件傢俱", "展覽牆面", "自然採光", "WiFi"],
+    image: "https://images.unsplash.com/photo-1509042239860-f550ce710b93?auto=format&fit=crop&q=80&w=800"
+  },
+
+  // ================= 巨蛋與體育場館 Stadiums & Arenas =================
+  {
+    id: 1001,
+    name: "臺北大巨蛋 (Taipei Dome)",
+    city: "台北市",
+    district: "信義區",
+    environment: "室內",
+    type: "大型賽事/演唱會",
+    minCapacity: 10000,
+    maxCapacity: 59000,
+    price: "3,000,000",
+    priceUnit: "每場次",
+    size: "35,000坪",
+    description: "台灣首座室內棒球場，也是全台最大的室內活動空間。不受天候影響，適合舉辦國際級運動賽事、萬人演唱會、大型博覽會。",
+    amenities: ["室內空調", "VIP包廂", "巨型螢幕", "人工草皮", "商場共構"],
+    image: "https://images.unsplash.com/photo-1594908900066-3f47337549d8?auto=format&fit=crop&q=80&w=800"
+  },
+  {
+    id: 1002,
+    name: "高雄國家體育場 (世運主場館)",
+    city: "高雄市",
+    district: "左營區",
+    environment: "戶外",
+    type: "大型賽事/演唱會",
+    minCapacity: 20000,
+    maxCapacity: 55000,
+    price: "800,000",
+    priceUnit: "每場次",
+    size: "19公頃",
+    description: "由伊東豊雄設計的螺旋型建築，為全台最大的體育場。開放式設計通風良好，適合舉辦世界巡迴演唱會、國際田徑賽。",
+    amenities: ["國際田徑場", "生態綠能", "百萬瓦音響", "大型停車場", "捷運直達"],
+    image: "https://images.unsplash.com/photo-1574629810360-7efbbe195018?auto=format&fit=crop&q=80&w=800"
+  },
+  {
+    id: 1003,
+    name: "台北小巨蛋 (Taipei Arena)",
+    city: "台北市",
+    district: "松山區",
+    environment: "室內",
+    type: "大型賽事/演唱會",
+    minCapacity: 5000,
+    maxCapacity: 15000,
+    price: "500,000",
+    priceUnit: "每場次",
+    size: "2000坪",
+    description: "台灣流行音樂的殿堂，歌手攻蛋的最高指標。位於市中心交通極其便利，擁有極佳的聲光效果與觀賽視野。",
+    amenities: ["中央懸吊螢幕", "冰上樂園", "專屬後台", "捷運出口", "貴賓包廂"],
+    image: "https://images.unsplash.com/photo-1506126613408-eca07ce68773?auto=format&fit=crop&q=80&w=800"
+  },
+  {
+    id: 1004,
+    name: "臺中洲際棒球場",
+    city: "台中市",
+    district: "北屯區",
+    environment: "戶外",
+    type: "大型賽事/演唱會",
+    minCapacity: 10000,
+    maxCapacity: 20000,
+    price: "400,000",
+    priceUnit: "每場次",
+    size: "8000坪",
+    description: "以棒球縫線為造型的特色建築，是台灣舉辦國際棒球賽事的核心場地。亦常舉辦大型戶外演唱會。",
+    amenities: ["國際標準球場", "大螢幕", "美食街", "停車場", "接駁服務"],
+    image: "https://images.unsplash.com/photo-1540747913346-19e32dc3e97e?auto=format&fit=crop&q=80&w=800"
+  },
+  {
+    id: 1005,
+    name: "桃園市立綜合體育館 (桃園巨蛋)",
+    city: "桃園市",
+    district: "桃園區",
+    environment: "室內",
+    type: "大型賽事/演唱會",
+    minCapacity: 3000,
+    maxCapacity: 15000,
+    price: "350,000",
+    priceUnit: "每場次",
+    size: "1500坪",
+    description: "北台灣重要的室內體育館，薄膜屋頂設計採光獨特。適合舉辦籃球賽事、政黨造勢活動、大型宗教法會。",
+    amenities: ["木質地板", "活動座椅", "大型空調", "音響設備", "貴賓室"],
+    image: "https://images.unsplash.com/photo-1516474753066-88031542f53d?auto=format&fit=crop&q=80&w=800"
+  },
+  {
+    id: 5020,
+    name: "彰化縣立體育館",
+    city: "彰化縣",
+    district: "彰化市",
+    environment: "室內",
+    type: "大型賽事/演唱會",
+    minCapacity: 3000,
+    maxCapacity: 6000,
+    price: "120,000",
+    priceUnit: "每場次",
+    size: "800坪",
+    description: "彰化地區最主要的室內大型活動場地，曾舉辦多場SBL賽事與演唱會。空間寬敞，功能多元。",
+    amenities: ["球場地板", "環形看台", "大型停車場", "空調系統", "休息區"],
+    image: "https://images.unsplash.com/photo-1519419691348-3b3433c4c20e?auto=format&fit=crop&q=80&w=800"
+  },
+
+  // ================= 會議/展覽/大型活動 (Original Data Kept) =================
+  {
+    id: 3,
+    name: "TICC 台北國際會議中心 - 大會堂",
+    city: "台北市",
+    district: "信義區",
+    environment: "室內",
+    type: "商業會議",
+    minCapacity: 1000,
+    maxCapacity: 3000,
+    price: "600,000",
+    priceUnit: "全日",
+    size: "800坪",
+    description: "國家級會議中心，階梯式座位設計視野無死角。適合大型股東會、國際論壇、演唱會。",
+    amenities: ["劇院座椅", "大型投影", "同步口譯室", "媒體發布區", "貴賓休息室"],
+    image: "https://images.unsplash.com/photo-1478147427282-58a87a120781?auto=format&fit=crop&q=80&w=800"
+  },
+  {
+    id: 4,
+    name: "南港展覽館1館 - Sky Dome",
+    city: "台北市",
+    district: "南港區",
+    environment: "室內",
+    type: "展覽/發表會",
+    minCapacity: 5000,
+    maxCapacity: 15000,
+    price: "1,200,000",
+    priceUnit: "全日",
+    size: "2000坪",
+    description: "全台最大無柱展演空間，適合萬人演唱會、大型博覽會、車展。捷運直達，交通便利。",
+    amenities: ["重型貨梯", "高載重地板", "天車吊掛", "專屬卸貨區", "大量停車位"],
+    image: "https://images.unsplash.com/photo-1540039155733-5bb30b53aa14?auto=format&fit=crop&q=80&w=800"
+  },
+  {
+    id: 5,
+    name: "大直典華 - 蜷川實花藝術廳",
+    city: "台北市",
+    district: "中山區",
+    environment: "室內",
+    type: "婚宴/大型活動",
+    minCapacity: 100,
+    maxCapacity: 300,
+    price: "180,000",
+    priceUnit: "每場次",
+    size: "150坪",
+    description: "與日本攝影大師蜷川實花聯名設計，充滿絢麗花朵與水晶燈的夢幻空間。無需過多佈置即擁有藝術等級的視覺效果。",
+    amenities: ["藝術佈置", "升降舞台", "香檳塔", "燈光秀", "主題餐點"],
+    image: "https://images.unsplash.com/photo-1469334031218-e382a71b716b?auto=format&fit=crop&q=80&w=800"
+  },
+  {
+    id: 20,
+    name: "高雄展覽館 - 戶外展場",
+    city: "高雄市",
+    district: "前鎮區",
+    environment: "戶外",
+    type: "展覽/發表會",
+    minCapacity: 500,
+    maxCapacity: 5000,
+    price: "200,000",
+    priceUnit: "每日",
+    size: "2000坪",
+    description: "臨海第一排，與遊艇碼頭相連。適合舉辦遊艇展、戶外汽車展、大型音樂祭。海風與夕陽是最佳佈景。",
+    amenities: ["臨海視野", "電力支援", "碼頭設施", "大型停車", "公廁"],
+    image: "https://images.unsplash.com/photo-1506157786151-b8491531f063?auto=format&fit=crop&q=80&w=800"
+  },
+  {
+    id: 24,
+    name: "台大體育館 - 綜合球場",
+    city: "台北市",
+    district: "大安區",
+    environment: "室內",
+    type: "大型賽事/演唱會",
+    minCapacity: 1000,
+    maxCapacity: 4000,
+    price: "180,000",
+    priceUnit: "每時段",
+    size: "800坪",
+    description: "位於台灣大學校區內，交通便利。適合舉辦校園演唱會、同人誌販售會(CWT)、運動比賽、大型演講。",
+    amenities: ["階梯看台", "木質地板", "休息室", "校園停車", "公館商圈"],
+    image: "https://images.unsplash.com/photo-1577416412292-764030783a41?auto=format&fit=crop&q=80&w=800"
+  },
+
+  // ================= 宜花東/離島 - 深度旅遊與特色場地 =================
+  {
+    id: 22,
+    name: "蘭城晶英 - 宴會廳",
+    city: "宜蘭縣",
+    district: "宜蘭市",
+    environment: "室內",
+    type: "婚宴/大型活動",
+    minCapacity: 100,
+    maxCapacity: 600,
+    price: "160,000",
+    priceUnit: "每場次",
+    size: "250坪",
+    description: "宜蘭市中心首選五星飯店，以櫻桃鴨宴席聞名全台。適合舉辦家族壽宴、喜宴、企業春酒。",
+    amenities: ["櫻桃鴨", "購物中心", "影城共構", "兒童遊戲區", "住宿"],
+    image: "https://images.unsplash.com/photo-1514386860773-ee15ec4c754f?auto=format&fit=crop&q=80&w=800"
+  },
+  {
+    id: 4019,
+    name: "宜蘭傳藝中心 - 臨水劇場",
+    city: "宜蘭縣",
+    district: "五結鄉",
+    environment: "戶外",
+    type: "展覽/發表會",
+    minCapacity: 100,
+    maxCapacity: 400,
+    price: "50,000",
+    priceUnit: "每場次",
+    size: "150坪",
+    description: "充滿東方園林之美的半戶外劇場，臨水而建。適合舉辦傳統戲曲演出、漢服體驗活動、文創市集。",
+    amenities: ["傳統舞台", "燈光音響", "後台梳化", "遊船接駁", "古裝租借"],
+    image: "https://images.unsplash.com/photo-1534438327276-14e5300c3a48?auto=format&fit=crop&q=80&w=800"
+  },
+  {
+    id: 23,
+    name: "瑞穗天合 - 城堡廳",
+    city: "花蓮縣",
+    district: "瑞穗鄉",
+    environment: "室內",
+    type: "婚宴/大型活動",
+    minCapacity: 50,
+    maxCapacity: 200,
+    price: "150,000",
+    priceUnit: "每場次",
+    size: "150坪",
+    description: "宛如霍格華茲的歐式城堡建築，隱身於縱谷之間。提供結合溫泉與莊園的頂級會議度假體驗。",
+    amenities: ["黃金湯", "城堡建築", "莊園導覽", "跑車接送", "精緻西餐"],
+    image: "https://images.unsplash.com/photo-1562790351-d273a961e0e9?auto=format&fit=crop&q=80&w=800"
+  },
+  {
+    id: 4020,
+    name: "花蓮遠雄悅來 - 維多利亞廳",
+    city: "花蓮縣",
+    district: "壽豐鄉",
+    environment: "室內",
+    type: "商業會議",
+    minCapacity: 100,
+    maxCapacity: 500,
+    price: "120,000",
+    priceUnit: "全日",
+    size: "200坪",
+    description: "居高臨下俯瞰太平洋，英式風格建築氣派典雅。適合亞太區年會、獎勵旅遊晚宴。",
+    amenities: ["海景視野", "無柱空間", "自助餐宴", "接駁巴士", "住宿配套"],
+    image: "https://images.unsplash.com/photo-1571003123894-1f0594d2b5d9?auto=format&fit=crop&q=80&w=800"
+  },
+  {
+    id: 8001,
+    name: "鐵花村 - 音樂聚落",
+    city: "台東縣",
+    district: "台東市",
+    environment: "戶外",
+    type: "Live House",
+    minCapacity: 50,
+    maxCapacity: 300,
+    price: "15,000",
+    priceUnit: "每晚",
+    size: "200坪",
+    description: "台東最具代表性的戶外音樂聚落，大樹下與熱氣球燈海相伴。適合原創音樂演出、草地市集。",
+    amenities: ["戶外舞台", "草地", "市集攤位", "簡單音響", "文創商店"],
+    image: "https://images.unsplash.com/photo-1533174072545-e8d4aa97edf9?auto=format&fit=crop&q=80&w=800"
+  },
+  {
+    id: 4021,
+    name: "台東森林公園 - 活水湖畔",
+    city: "台東縣",
+    district: "台東市",
+    environment: "戶外",
+    type: "露營/戶外活動",
+    minCapacity: 100,
+    maxCapacity: 1000,
+    price: "30,000",
+    priceUnit: "每日",
+    size: "2000坪",
+    description: "擁有廣闊湖面與綠地的自然空間。適合舉辦鐵人三項賽事、原住民豐年祭、大型戶外音樂節。",
+    amenities: ["水上活動", "大草皮", "流動廁所", "停車場", "自行車道"],
+    image: "https://images.unsplash.com/photo-1532339142463-fd0a8979791a?auto=format&fit=crop&q=80&w=800"
+  },
+  {
+    id: 9001,
+    name: "澎湖生活博物館 - 多媒體廳",
+    city: "澎湖縣",
+    district: "馬公市",
+    environment: "室內",
+    type: "教育訓練/講座",
+    minCapacity: 30,
+    maxCapacity: 120,
+    price: "8,000",
+    priceUnit: "每時段",
+    size: "60坪",
+    description: "展現澎湖在地文化的博物館，適合舉辦文化講座、研習課程。會後可安排博物館導覽。",
+    amenities: ["投影設備", "導覽服務", "冷氣空調", "無障礙設施", "博物館參觀"],
+    image: "https://images.unsplash.com/photo-1569383746724-6f1b882b8f46?auto=format&fit=crop&q=80&w=800"
+  },
+  {
+    id: 9002,
+    name: "金門昇恆昌金湖大飯店 - 太武宴會廳",
+    city: "金門縣",
+    district: "金湖鎮",
+    environment: "室內",
+    type: "婚宴/大型活動",
+    minCapacity: 100,
+    maxCapacity: 600,
+    price: "120,000",
+    priceUnit: "每場次",
+    size: "250坪",
+    description: "金門首座五星級飯店，鄰近太湖與免稅店。適合舉辦兩岸商務會議、大型婚宴。",
+    amenities: ["免稅店", "湖景客房", "宴會餐飲", "機場接駁", "健身中心"],
+    image: "https://images.unsplash.com/photo-1566073771259-6a8506099945?auto=format&fit=crop&q=80&w=800"
+  },
+  {
+    id: 9003,
+    name: "馬祖南竿 - 介壽堂",
+    city: "連江縣",
+    district: "南竿鄉",
+    environment: "室內",
+    type: "展覽/發表會",
+    minCapacity: 100,
+    maxCapacity: 500,
+    price: "20,000",
+    priceUnit: "每日",
+    size: "200坪",
+    description: "馬祖地區重要的大型集會場所，充滿戰地風情與歷史感。適合舉辦地方性集會、藝文展演。",
+    amenities: ["舞台", "燈光", "空調", "休息室", "海景"],
+    image: "https://images.unsplash.com/photo-1523526979380-94f973e5297b?auto=format&fit=crop&q=80&w=800"
+  },
+  // ================= 經典場地回歸 (Restored Classics - Cleaned) =================
+  {
+    id: 4001,
+    name: "台北101 - 獨一文創",
+    city: "台北市",
+    district: "信義區",
+    environment: "室內",
+    type: "商業會議",
+    minCapacity: 10,
+    maxCapacity: 80,
+    price: "12,000",
+    priceUnit: "每小時",
+    size: "60坪",
+    description: "位於台北地標101大樓內，擁有全台最高視野。極致尊榮的會議體驗，適合董事會議、高端簽約儀式。",
+    amenities: ["雲端視訊", "Bose音響", "秘書服務", "米其林茶點", "專屬電梯"],
+    image: "https://images.unsplash.com/photo-1486406146926-c627a92ad1ab?auto=format&fit=crop&q=80&w=800"
+  },
+  {
+    id: 4002,
+    name: "W Hotel - 紫艷酒吧包廂",
+    city: "台北市",
+    district: "信義區",
+    environment: "室內",
+    type: "派對/聚會",
+    minCapacity: 20,
+    maxCapacity: 50,
+    price: "60,000",
+    priceUnit: "每晚",
+    size: "30坪",
+    description: "時尚潮流的代名詞，俯瞰信義區璀璨夜景。適合私人派對、慶功宴、單身派對。",
+    amenities: ["DJ台", "專業調酒", "私人包廂", "高級音響", "派對餐點"],
+    image: "https://images.unsplash.com/photo-1566737236500-c8ac43014a67?auto=format&fit=crop&q=80&w=800"
+  },
+  {
+    id: 4003,
+    name: "松山文創園區 - 多功能展演廳",
+    city: "台北市",
+    district: "信義區",
+    environment: "室內",
+    type: "展覽/發表會",
+    minCapacity: 200,
+    maxCapacity: 1000,
+    price: "150,000",
+    priceUnit: "全日",
+    size: "300坪",
+    description: "前身為菸廠倉庫，現為國際級展演空間。無柱挑高設計，適合大型商展、演唱會、頒獎典禮。",
+    amenities: ["大型投影", "舞台結構", "貴賓室", "媒體接待區", "大型貨梯"],
+    image: "https://images.unsplash.com/photo-1492684223066-81342ee5ff30?auto=format&fit=crop&q=80&w=800"
+  },
+  {
+    id: 4004,
+    name: "小樹屋 - 中山創意基地",
+    city: "台北市",
+    district: "中山區",
+    environment: "室內",
+    type: "教育訓練/講座",
+    minCapacity: 5,
+    maxCapacity: 20,
+    price: "450",
+    priceUnit: "每小時",
+    size: "10坪",
+    description: "高CP值的自助式空間，交通便利。適合讀書會、家教、面試、小型桌遊聚會。",
+    amenities: ["WiFi", "白板", "飲水機", "沙發", "自助密碼鎖"],
+    image: "https://images.unsplash.com/photo-1524758631624-e2822e304c36?auto=format&fit=crop&q=80&w=800"
+  },
+  {
+    id: 4005,
+    name: "淡水漁人碼頭 - 福容飯店",
+    city: "新北市",
+    district: "淡水區",
+    environment: "室內",
+    type: "婚宴/大型活動",
+    minCapacity: 300,
+    maxCapacity: 800,
+    price: "280,000",
+    priceUnit: "每場次",
+    size: "400坪",
+    description: "郵輪造型外觀，坐擁無敵海景與夕陽。擁有挑高12米的無柱宴會廳，是夢幻海景婚禮的首選。",
+    amenities: ["戶外證婚", "新娘管家", "海景套房", "接駁車", "燈光秀"],
+    image: "https://images.unsplash.com/photo-1544979590-27983d8cf838?auto=format&fit=crop&q=80&w=800"
+  },
+  {
+    id: 4006,
+    name: "林口新創園 - 5G實驗室",
+    city: "新北市",
+    district: "林口區",
+    environment: "室內",
+    type: "商業會議",
+    minCapacity: 20,
+    maxCapacity: 100,
+    price: "5,000",
+    priceUnit: "每小時",
+    size: "50坪",
+    description: "配備全台最先進的5G專網環境與AR/VR設備。適合科技新品發表、黑客松、技術研討會。",
+    amenities: ["5G專網", "VR頭盔", "綠幕攝影棚", "3D掃描", "直播設備"],
+    image: "https://images.unsplash.com/photo-1597733336794-12d05021d510?auto=format&fit=crop&q=80&w=800"
+  },
+  {
+    id: 4007,
+    name: "九份山城 - 雲端茶屋",
+    city: "新北市",
+    district: "瑞芳區",
+    environment: "室內",
+    type: "派對/聚會",
+    minCapacity: 10,
+    maxCapacity: 30,
+    price: "15,000",
+    priceUnit: "半日",
+    size: "25坪",
+    description: "遠離塵囂的秘境茶屋，眺望陰陽海美景。適合企業主管Team Building、心靈療癒課程、小型品茶會。",
+    amenities: ["傳統茶具", "榻榻米", "景觀露台", "精緻茶點", "接送服務"],
+    image: "https://images.unsplash.com/photo-1505322101000-19457c43224e?auto=format&fit=crop&q=80&w=800"
+  },
+  {
+    id: 4008,
+    name: "COZZI Blu 和逸飯店 - 海洋廳",
+    city: "桃園市",
+    district: "中壢區",
+    environment: "室內",
+    type: "婚宴/大型活動",
+    minCapacity: 150,
+    maxCapacity: 500,
+    price: "200,000",
+    priceUnit: "每場次",
+    size: "250坪",
+    description: "以海洋故事為主題的設計風格，鄰近Xpark水族館。沈浸式的海洋體驗氛圍，適合主題婚禮與親子活動。",
+    amenities: ["海洋主題佈置", "大型LED", "新娘休息室", "高鐵接駁", "夜宿水族館方案"],
+    image: "https://images.unsplash.com/photo-1469334031218-e382a71b716b?auto=format&fit=crop&q=80&w=800"
+  },
+  {
+    id: 4009,
+    name: "大溪老茶廠 - 復古書房",
+    city: "桃園市",
+    district: "大溪區",
+    environment: "室內",
+    type: "教育訓練/講座",
+    minCapacity: 20,
+    maxCapacity: 60,
+    price: "8,000",
+    priceUnit: "每小時",
+    size: "40坪",
+    description: "融合台、日、英式風格的百年茶廠。空氣中飄散著茶香，適合舉辦人文講座、讀書會、靜心課程。",
+    amenities: ["老件傢俱", "品茶體驗", "導覽解說", "投影設備", "戶外庭園"],
+    image: "https://images.unsplash.com/photo-1590059390047-602dc886c125?auto=format&fit=crop&q=80&w=800"
+  },
+  {
+    id: 4010,
+    name: "司馬庫斯 - 巨木森林營地",
+    city: "新竹縣",
+    district: "尖石鄉",
+    environment: "戶外",
+    type: "露營/戶外活動",
+    minCapacity: 20,
+    maxCapacity: 100,
+    price: "30,000",
+    priceUnit: "包場/日",
+    size: "500坪",
+    description: "上帝的部落，被千年巨木環繞。適合企業員工家庭日、野外求生訓練、星空露營派對。",
+    amenities: ["營火場地", "烤肉設備", "原民風味餐", "生態導覽", "衛浴設施"],
+    image: "https://images.unsplash.com/photo-1523987355523-c7b5b0dd90a7?auto=format&fit=crop&q=80&w=800"
+  },
+  {
+    id: 4011,
+    name: "勤美學 - 山那村",
+    city: "苗栗縣",
+    district: "造橋鄉",
+    environment: "戶外",
+    type: "露營/戶外活動",
+    minCapacity: 30,
+    maxCapacity: 80,
+    price: "120,000",
+    priceUnit: "包村/晚",
+    size: "1000坪",
+    description: "台灣豪華露營(Glamping)的代表作。結合在地美學與自然生態，提供一泊二食的極致體驗。",
+    amenities: ["豪華帳篷", "在地料理", "職人手作", "營火晚會", "管家服務"],
+    image: "https://images.unsplash.com/photo-1478131143081-80f7f84ca84d?auto=format&fit=crop&q=80&w=800"
+  },
+  {
+    id: 4012,
+    name: "審計新村 - 文創市集廣場",
+    city: "台中市",
+    district: "西區",
+    environment: "戶外",
+    type: "展覽/發表會",
+    minCapacity: 50,
+    maxCapacity: 300,
+    price: "20,000",
+    priceUnit: "每日",
+    size: "100坪",
+    description: "充滿文青氣息的老宿舍群，人潮眾多。適合舉辦週末市集、街頭藝人表演、快閃宣傳活動。",
+    amenities: ["戶外電力", "市集攤架", "公共廁所", "宣傳看板", "清潔服務"],
+    image: "https://images.unsplash.com/photo-1531058020387-3be344556be6?auto=format&fit=crop&q=80&w=800"
+  },
+  {
+    id: 4013,
+    name: "目覺攝影棚 - 工業風",
+    city: "台中市",
+    district: "南屯區",
+    environment: "室內",
+    type: "攝影棚/直播間",
+    minCapacity: 5,
+    maxCapacity: 15,
+    price: "1,500",
+    priceUnit: "每小時",
+    size: "35坪",
+    description: "擁有大面自然採光與挑高設計的實景攝影棚。多種風格場景（工業、居家、韓系），適合平面拍攝、MV拍攝。",
+    amenities: ["百萬閃燈", "背景紙", "化妝台", "更衣間", "各式道具"],
+    image: "https://images.unsplash.com/photo-1590401887344-307567710c4f?auto=format&fit=crop&q=80&w=800"
+  },
+  {
+    id: 4014,
+    name: "日月潭雲品 - 雲月舫",
+    city: "南投縣",
+    district: "魚池鄉",
+    environment: "戶外",
+    type: "婚宴/大型活動",
+    minCapacity: 40,
+    maxCapacity: 120,
+    price: "150,000",
+    priceUnit: "包場/晚",
+    size: "100坪",
+    description: "270度全景視野，飽覽日月潭湖光山色。位於制高點的Sky Lounge，是舉辦絕美湖畔婚禮的夢幻場地。",
+    amenities: ["湖景視野", "BBQ晚餐", "戶外酒吧", "婚禮企劃", "接駁服務"],
+    image: "https://images.unsplash.com/photo-1464039397811-476f05255423?auto=format&fit=crop&q=80&w=800"
+  },
+  {
+    id: 4015,
+    name: "阿里山賓館 - 歷史館會議廳",
+    city: "嘉義縣",
+    district: "阿里山鄉",
+    environment: "室內",
+    type: "商業會議",
+    minCapacity: 20,
+    maxCapacity: 60,
+    price: "12,000",
+    priceUnit: "半日",
+    size: "40坪",
+    description: "全台海拔最高的會議中心。古色古香的檜木建築，讓會議充滿芬多精。適合高階主管避暑會議。",
+    amenities: ["檜木裝潢", "茶點服務", "投影設備", "森林浴", "日出火車"],
+    image: "https://images.unsplash.com/photo-1625244724120-1fd1d34d00f6?auto=format&fit=crop&q=80&w=800"
+  },
+  {
+    id: 4016,
+    name: "奇美博物館 - 奧林帕斯廳",
+    city: "台南市",
+    district: "仁德區",
+    environment: "室內",
+    type: "展覽/發表會",
+    minCapacity: 100,
+    maxCapacity: 400,
+    price: "200,000",
+    priceUnit: "每場次",
+    size: "200坪",
+    description: "彷彿置身歐洲宮殿，典雅壯觀。適合舉辦國際級音樂會、學術研討會、高端晚宴。",
+    amenities: ["百萬鋼琴", "劇院音響", "專屬導覽", "博物館禮品", "貴賓停車"],
+    image: "https://images.unsplash.com/photo-1548625361-9872e4533039?auto=format&fit=crop&q=80&w=800"
+  },
+  {
+    id: 4017,
+    name: "台南美術館二館 - 光影講堂",
+    city: "台南市",
+    district: "中西區",
+    environment: "室內",
+    type: "教育訓練/講座",
+    minCapacity: 50,
+    maxCapacity: 150,
+    price: "8,000",
+    priceUnit: "每小時",
+    size: "60坪",
+    description: "由普立茲克獎得主設計，碎形屋頂灑下的光影極具特色。適合藝術講座、建築研討會。",
+    amenities: ["階梯座位", "專業投影", "演講台", "美術館門票", "咖啡廳"],
+    image: "https://images.unsplash.com/photo-1536440136628-849c177e76a1?auto=format&fit=crop&q=80&w=800"
+  },
+  {
+    id: 4018,
+    name: "衛武營 - 樹洞廣場",
+    city: "高雄市",
+    district: "鳳山區",
+    environment: "戶外",
+    type: "派對/聚會",
+    minCapacity: 50,
+    maxCapacity: 300,
+    price: "15,000",
+    priceUnit: "每小時",
+    size: "200坪",
+    description: "半戶外的開放式空間，流線型建築帶來絕佳通風與視覺效果。適合週末野餐派對、街舞比賽、戶外瑜珈。",
+    amenities: ["公共鋼琴", "戶外電源", "夜間照明", "市集攤位", "公共藝術"],
+    image: "https://images.unsplash.com/photo-1545167622-3a6ac156dc0e?auto=format&fit=crop&q=80&w=800"
+  },
+  {
+    id: 8,
+    name: "微風運河 - 草地廣場",
+    city: "新北市",
+    district: "蘆洲區",
+    environment: "戶外",
+    type: "露營/戶外活動",
+    minCapacity: 200,
+    maxCapacity: 2000,
+    price: "30,000",
+    priceUnit: "每日",
+    size: "1500坪",
+    description: "寬闊的河濱草地空間，視野開闊。適合舉辦路跑活動集合點、大型風箏節、親子野餐日。",
+    amenities: ["流動廁所", "停車場", "水電支援", "大型帳棚", "醫護站"],
+    image: "https://images.unsplash.com/photo-1532339142463-fd0a8979791a?auto=format&fit=crop&q=80&w=800"
+  },
+  {
+    id: 9,
+    name: "新北市府 - 多功能集會堂",
+    city: "新北市",
+    district: "板橋區",
+    environment: "室內",
+    type: "展覽/發表會",
+    minCapacity: 500,
+    maxCapacity: 1400,
+    price: "50,000",
+    priceUnit: "每時段",
+    size: "400坪",
+    description: "公家機關場地，價格實惠且設備完善。挑高空間適合舉辦畢業典禮、音樂發表會、大型演講。",
+    amenities: ["舞台燈光", "後台休息室", "無障礙設施", "地下停車場", "連通捷運"],
+    image: "https://images.unsplash.com/photo-1505373877841-8d25f7d46678?auto=format&fit=crop&q=80&w=800"
+  },
+  {
+    id: 10,
+    name: "南方莊園 - 戶外綠地",
+    city: "桃園市",
+    district: "中壢區",
+    environment: "戶外",
+    type: "婚宴/大型活動",
+    minCapacity: 100,
+    maxCapacity: 500,
+    price: "120,000",
+    priceUnit: "每場次",
+    size: "600坪",
+    description: "擁有廣達5公頃的生態綠地，是北台灣少見的大型莊園式場地。適合戶外證婚、歐式莊園派對。",
+    amenities: ["戶外拱門", "雞尾酒會", "溫泉設施", "雨備方案", "接駁服務"],
+    image: "https://images.unsplash.com/photo-1464366400600-7168b8af9bc3?auto=format&fit=crop&q=80&w=800"
+  },
+  {
+    id: 11,
+    name: "桃園喜來登 - 水晶廳",
+    city: "桃園市",
+    district: "大園區",
+    environment: "室內",
+    type: "婚宴/大型活動",
+    minCapacity: 200,
+    maxCapacity: 600,
+    price: "180,000",
+    priceUnit: "每場次",
+    size: "250坪",
+    description: "鄰近桃園機場，挑高無柱的透明水晶教堂設計。適合舉辦浪漫婚禮、國際商務餐會。",
+    amenities: ["玻璃教堂", "機場接送", "住宿配套", "LED電視牆", "專業婚企"],
+    image: "https://images.unsplash.com/photo-1510076857177-7470076d4098?auto=format&fit=crop&q=80&w=800"
+  },
+  {
+    id: 13,
+    name: "The One 南園 - 人文客棧",
+    city: "新竹縣",
+    district: "新埔鎮",
+    environment: "戶外",
+    type: "派對/聚會",
+    minCapacity: 20,
+    maxCapacity: 60,
+    price: "200,000",
+    priceUnit: "包場/日",
+    size: "27公頃",
+    description: "華人世界最大的山中園林，結合江南庭園與閩南建築。適合高端企業避世會議、頂級私人宴會。",
+    amenities: ["管家導覽", "在地食藝", "園林景觀", "住宿", "茶席體驗"],
+    image: "https://images.unsplash.com/photo-1599839570087-73d748f2c69e?auto=format&fit=crop&q=80&w=800"
+  },
+  {
+    id: 15,
+    name: "心之芳庭 - 歡沁會館",
+    city: "台中市",
+    district: "北屯區",
+    environment: "戶外",
+    type: "婚宴/大型活動",
+    minCapacity: 50,
+    maxCapacity: 300,
+    price: "120,000",
+    priceUnit: "每場次",
+    size: "300坪",
+    description: "專為婚禮打造的莊園，擁有絕美的戶外證婚亭與白色教堂。充滿南法普羅旺斯風情。",
+    amenities: ["戶外證婚", "白色教堂", "專屬管家", "主題佈置", "甜點吧"],
+    image: "https://images.unsplash.com/photo-1515934751635-c81c6bc9a2d8?auto=format&fit=crop&q=80&w=800"
+  },
+  {
+    id: 16,
+    name: "台中國際展覽館",
+    city: "台中市",
+    district: "烏日區",
+    environment: "室內",
+    type: "展覽/發表會",
+    minCapacity: 500,
+    maxCapacity: 3000,
+    price: "400,000",
+    priceUnit: "每日",
+    size: "1500坪",
+    description: "緊鄰台中高鐵站，交通優勢無可比擬。無柱挑高空間，適合大型機械展、旅展、動漫展。",
+    amenities: ["高載重地板", "水電空調", "卸貨碼頭", "會議室", "餐飲區"],
+    image: "https://images.unsplash.com/photo-1588544975429-22cb7c72f77e?auto=format&fit=crop&q=80&w=800"
+  },
+  {
+    id: 17,
+    name: "台南晶英 - 大宴會廳",
+    city: "台南市",
+    district: "中西區",
+    environment: "室內",
+    type: "婚宴/大型活動",
+    minCapacity: 200,
+    maxCapacity: 800,
+    price: "220,000",
+    priceUnit: "每場次",
+    size: "350坪",
+    description: "融合儒家文化與現代設計，挑高無柱且氣派。適合舉辦文定喜宴、國際學術研討會。",
+    amenities: ["全屏LED", "婚禮企劃", "烤鴨宴", "住宿優惠", "停車場"],
+    image: "https://images.unsplash.com/photo-1510076857177-7470076d4098?auto=format&fit=crop&q=80&w=800"
+  },
+  {
+    id: 18,
+    name: "雅悅會館 - 威尼斯廳",
+    city: "台南市",
+    district: "東區",
+    environment: "室內",
+    type: "婚宴/大型活動",
+    minCapacity: 100,
+    maxCapacity: 400,
+    price: "150,000",
+    priceUnit: "每場次",
+    size: "180坪",
+    description: "位於南紡購物中心內，交通停車便利。擁有夢幻的對開式舞台與科技燈光秀。",
+    amenities: ["夢幻纜車", "K-pop燈光", "婚禮主持", "購物中心", "新娘休息室"],
+    image: "https://images.unsplash.com/photo-1511795409834-ef04bbd61622?auto=format&fit=crop&q=80&w=800"
+  },
+  {
+    id: 25,
+    name: "陽明山 - 美軍俱樂部",
+    city: "台北市",
+    district: "士林區",
+    environment: "室內",
+    type: "派對/聚會",
+    minCapacity: 30,
+    maxCapacity: 100,
+    price: "40,000",
+    priceUnit: "每時段",
+    size: "80坪",
+    description: "由美軍宿舍改建的紅磚建築，充滿50年代復古鄉村風。擁有黑膠唱片牆與戶外戲水池，氛圍輕鬆。",
+    amenities: ["黑膠唱片", "美式餐飲", "戶外水池", "復古裝潢", "庭園"],
+    image: "https://images.unsplash.com/photo-1559339352-11d035aa65de?auto=format&fit=crop&q=80&w=800"
+  },
+  {
+    id: 26,
+    name: "墾丁夏都 - 私人沙灘區",
+    city: "屏東縣",
+    district: "恆春鎮",
+    environment: "戶外",
+    type: "婚宴/大型活動",
+    minCapacity: 50,
+    maxCapacity: 300,
+    price: "100,000",
+    priceUnit: "每場次",
+    size: "500坪",
+    description: "擁有全台最美的私人白沙灘。適合舉辦美式沙灘婚禮、企業夏日派對、比基尼派對。",
+    amenities: ["私人沙灘", "沙灘酒吧", "營火", "水上活動", "救生員"],
+    image: "https://images.unsplash.com/photo-1519046904884-53103b34b206?auto=format&fit=crop&q=80&w=800"
+  },
+  {
+    id: 27,
+    name: "十鼓仁糖 - 極限滑梯工廠",
+    city: "台南市",
+    district: "仁德區",
+    environment: "戶外",
+    type: "露營/戶外活動",
+    minCapacity: 50,
+    maxCapacity: 200,
+    price: "60,000",
+    priceUnit: "每場次",
+    size: "300坪",
+    description: "結合極限運動與工業遺產的特色場地。適合舉辦充滿活力的Team Building、尋寶遊戲、鐳射槍戰。",
+    amenities: ["極限滑梯", "攀岩牆", "雷射槍戰", "團膳服務", "更衣室"],
+    image: "https://images.unsplash.com/photo-1517164850305-99a3e65bb47e?auto=format&fit=crop&q=80&w=800"
+  }
+];
+
+const CITIES = [
+  "所有城市", 
+  "基隆市", "台北市", "新北市", "桃園市", "新竹市", "新竹縣", "苗栗縣", 
+  "台中市", "彰化縣", "南投縣", "雲林縣", "嘉義市", "嘉義縣", "台南市", 
+  "高雄市", "屏東縣", "宜蘭縣", "花蓮縣", "台東縣", "澎湖縣", "金門縣", "連江縣"
+];
+
+// 將原有的 Event Type 分類改為 Indoor/Outdoor 環境分類
+const ENVIRONMENTS = ["所有環境", "室內", "戶外"];
+
+export default function App() {
+  // --- State ---
+  const [selectedCity, setSelectedCity] = useState("所有城市");
+  const [selectedEnvironment, setSelectedEnvironment] = useState("所有環境");
+  const [guestCount, setGuestCount] = useState("");
+  const [selectedVenue, setSelectedVenue] = useState(null);
+
+  // --- Filtering Logic ---
+  const filteredVenues = useMemo(() => {
+    return VENUE_DATA.filter(venue => {
+      const matchCity = selectedCity === "所有城市" || venue.city === selectedCity;
+      const matchEnv = selectedEnvironment === "所有環境" || venue.environment === selectedEnvironment;
+      
+      let matchCount = true;
+      if (guestCount) {
+        const count = parseInt(guestCount);
+        matchCount = venue.maxCapacity >= count; 
+      }
+
+      return matchCity && matchEnv && matchCount;
+    });
+  }, [selectedCity, selectedEnvironment, guestCount]);
+
+  // --- Helpers ---
+  const getAmenityIcon = (amenity) => {
+    if (amenity.includes("WiFi") || amenity.includes("網路")) return <Wifi size={16} />;
+    if (amenity.includes("螢幕") || amenity.includes("投影") || amenity.includes("電視") || amenity.includes("LED")) return <Monitor size={16} />;
+    if (amenity.includes("音響") || amenity.includes("麥克風") || amenity.includes("DJ") || amenity.includes("聲光") || amenity.includes("樂器")) return <Mic size={16} />;
+    if (amenity.includes("鋼琴") || amenity.includes("管風琴")) return <Music size={16} />;
+    if (amenity.includes("咖啡") || amenity.includes("餐飲") || amenity.includes("茶") || amenity.includes("酒") || amenity.includes("宴席")) return <Coffee size={16} />;
+    if (amenity.includes("帳篷") || amenity.includes("營火") || amenity.includes("沙灘")) return <Tent size={16} />;
+    if (amenity.includes("攝影") || amenity.includes("燈光")) return <Camera size={16} />;
+    if (amenity.includes("水") || amenity.includes("海") || amenity.includes("溫泉") || amenity.includes("湖")) return <Waves size={16} />;
+    if (amenity.includes("票") || amenity.includes("捷運") || amenity.includes("機場") || amenity.includes("接駁")) return <Ticket size={16} />;
+    if (amenity.includes("球") || amenity.includes("田徑") || amenity.includes("健身")) return <Trophy size={16} />;
+    if (amenity.includes("免稅") || amenity.includes("商場") || amenity.includes("博物館")) return <Building size={16} />;
+    return <Check size={16} />;
+  };
+
+  const getEnvIcon = (env) => {
+     if (env === "室內") return <Building className="h-5 w-5 text-gray-400 group-hover:text-yellow-500 transition-colors" />;
+     if (env === "戶外") return <Sun className="h-5 w-5 text-gray-400 group-hover:text-yellow-500 transition-colors" />;
+     return <Cloud className="h-5 w-5 text-gray-400 group-hover:text-yellow-500 transition-colors" />;
+  };
+
+  return (
+    <div className="min-h-screen bg-gray-50 font-sans text-gray-800">
+      
+      {/* Header */}
+      <header className="bg-white shadow-sm sticky top-0 z-30">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between">
+          <div className="flex items-center gap-2 cursor-pointer" onClick={() => {setSelectedCity("所有城市"); setSelectedEnvironment("所有環境"); setGuestCount("");}}>
+            <div className="bg-black p-2 rounded-lg">
+              <Building className="text-yellow-400 h-5 w-5" />
+            </div>
+            <h1 className="text-2xl font-black text-gray-900 tracking-wide uppercase">
+              Mamba <span className="text-yellow-500">Space</span>
+            </h1>
+          </div>
+          <div className="hidden md:flex gap-6 text-sm font-bold text-gray-600">
+             <a href="#" className="hover:text-yellow-600 transition-colors">最新活動</a>
+             <a href="#" className="hover:text-yellow-600 transition-colors">熱門場地</a>
+             <a href="#" className="hover:text-yellow-600 transition-colors">成功案例</a>
+          </div>
+          <button className="bg-gray-900 text-white px-4 py-2 rounded-lg text-sm font-bold hover:bg-yellow-500 hover:text-gray-900 transition-colors">
+            刊登場地
+          </button>
+        </div>
+      </header>
+
+      {/* Hero / Filter Section */}
+      <div className="bg-gray-900 pb-28 pt-20 px-4 sm:px-6 lg:px-8 relative overflow-hidden">
+        {/* Background Pattern */}
+        <div className="absolute top-0 left-0 w-full h-full opacity-20 pointer-events-none">
+           <img src="https://images.unsplash.com/photo-1540039155733-5bb30b53aa14?auto=format&fit=crop&q=80&w=2000" className="w-full h-full object-cover grayscale" />
+           <div className="absolute inset-0 bg-gray-900/80"></div>
+        </div>
+
+        <div className="max-w-4xl mx-auto text-center mb-12 relative z-10">
+          <span className="inline-block py-1 px-3 rounded-full bg-yellow-500/20 text-yellow-400 text-sm font-bold mb-4 border border-yellow-500/30">
+            全台最大場地資料庫
+          </span>
+          <h2 className="text-4xl md:text-6xl font-black text-white mb-6 leading-tight">
+            找場地？ <br className="md:hidden" /> <span className="text-yellow-400">Mamba Space</span> 搞定
+          </h2>
+          <p className="text-gray-300 text-lg md:text-xl max-w-2xl mx-auto">
+            從台北101的雲端會議室，到墾丁的私人沙灘派對。<br/>
+            不管是商業會議、婚禮宴客、還是戶外露營，這裡都有您需要的空間。
+          </p>
+        </div>
+
+        {/* Search Bar Card */}
+        <div className="max-w-6xl mx-auto bg-white rounded-2xl shadow-2xl p-4 md:p-8 grid grid-cols-1 md:grid-cols-4 gap-4 relative z-20 border-b-8 border-yellow-400">
+          
+          {/* City Filter */}
+          <div className="space-y-2">
+            <label className="text-xs font-bold text-gray-500 uppercase tracking-wider pl-1">地區 City</label>
+            <div className="relative group">
+              <MapPin className="absolute left-4 top-3.5 h-5 w-5 text-gray-400 group-hover:text-yellow-500 transition-colors" />
+              <select 
+                value={selectedCity}
+                onChange={(e) => setSelectedCity(e.target.value)}
+                className="block w-full pl-12 pr-4 py-3.5 border border-gray-200 rounded-xl focus:ring-2 focus:ring-yellow-400 focus:border-yellow-400 appearance-none bg-gray-50 text-gray-900 font-bold hover:bg-white transition-colors cursor-pointer"
+              >
+                {CITIES.map(city => (
+                  <option key={city} value={city}>{city}</option>
+                ))}
+              </select>
+            </div>
+          </div>
+
+          {/* Environment Filter (Changed from Type) */}
+          <div className="space-y-2">
+            <label className="text-xs font-bold text-gray-500 uppercase tracking-wider pl-1">場地環境 Environment</label>
+            <div className="relative group">
+              <div className="absolute left-4 top-3.5 pointer-events-none">
+                 {getEnvIcon(selectedEnvironment)}
+              </div>
+              <select 
+                value={selectedEnvironment}
+                onChange={(e) => setSelectedEnvironment(e.target.value)}
+                className="block w-full pl-12 pr-4 py-3.5 border border-gray-200 rounded-xl focus:ring-2 focus:ring-yellow-400 focus:border-yellow-400 appearance-none bg-gray-50 text-gray-900 font-bold hover:bg-white transition-colors cursor-pointer"
+              >
+                {ENVIRONMENTS.map(env => (
+                  <option key={env} value={env}>{env}</option>
+                ))}
+              </select>
+            </div>
+          </div>
+
+          {/* Capacity Filter */}
+          <div className="space-y-2">
+            <label className="text-xs font-bold text-gray-500 uppercase tracking-wider pl-1">預計人數 Attendees</label>
+            <div className="relative group">
+              <Users className="absolute left-4 top-3.5 h-5 w-5 text-gray-400 group-hover:text-yellow-500 transition-colors" />
+              <input 
+                type="number"
+                placeholder="輸入人數..."
+                value={guestCount}
+                onChange={(e) => setGuestCount(e.target.value)}
+                className="block w-full pl-12 pr-4 py-3.5 border border-gray-200 rounded-xl focus:ring-2 focus:ring-yellow-400 focus:border-yellow-400 text-gray-900 font-bold bg-gray-50 hover:bg-white transition-colors"
+              />
+            </div>
+          </div>
+
+          {/* Search Button */}
+          <div className="flex items-end">
+            <button className="w-full bg-gray-900 text-white py-3.5 rounded-xl font-bold text-lg hover:bg-yellow-500 hover:text-gray-900 transition-all shadow-lg flex items-center justify-center gap-2 group">
+              <Search size={20} className="group-hover:scale-110 transition-transform"/>
+              搜尋場地
+            </button>
+          </div>
+        </div>
+      </div>
+
+      {/* Main Content: Venue Grid */}
+      <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-16 -mt-10 relative z-10">
+        
+        {/* Results Info */}
+        <div className="flex flex-col md:flex-row items-center justify-between mb-8 gap-4">
+          <h3 className="text-2xl font-bold text-gray-900 flex items-center gap-2">
+            {filteredVenues.length > 0 ? (
+               <>
+                 <Check className="bg-green-100 text-green-600 rounded-full p-1" size={24}/>
+                 已為您找到 {filteredVenues.length} 個優質空間
+               </>
+            ) : "目前沒有符合條件的場地"}
+          </h3>
+          
+          <div className="flex items-center gap-2 text-sm text-gray-500 bg-white px-3 py-1.5 rounded-full border border-gray-200 shadow-sm">
+            <span>排序方式:</span>
+            <select className="bg-transparent font-bold text-gray-900 outline-none cursor-pointer">
+              <option>Mamba 推薦</option>
+              <option>價格由低到高</option>
+              <option>價格由高到低</option>
+              <option>容納人數由多到少</option>
+            </select>
+          </div>
+        </div>
+
+        {/* Grid */}
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-8">
+          {filteredVenues.map((venue) => (
+            <div 
+              key={venue.id}
+              onClick={() => setSelectedVenue(venue)}
+              className="group bg-white rounded-2xl shadow-sm hover:shadow-2xl hover:-translate-y-2 transition-all duration-300 overflow-hidden cursor-pointer flex flex-col h-full border border-gray-100"
+            >
+              {/* Image */}
+              <div className="relative h-60 overflow-hidden">
+                <img 
+                  src={venue.image} 
+                  alt={venue.name} 
+                  className="w-full h-full object-cover group-hover:scale-110 transition-transform duration-700"
+                />
+                <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-transparent to-transparent opacity-60"></div>
+                
+                {/* Environment Badge */}
+                <div className="absolute top-4 left-4 bg-yellow-400 text-gray-900 px-3 py-1 rounded-lg text-xs font-bold shadow-md uppercase tracking-wider flex items-center gap-1">
+                  {venue.environment === "戶外" ? <Sun size={12}/> : <Building size={12}/>}
+                  {venue.environment}
+                </div>
+
+                 {/* Type Badge (Secondary) */}
+                <div className="absolute top-4 right-4 bg-gray-900/80 backdrop-blur-sm text-white px-2 py-1 rounded text-xs font-medium">
+                  {venue.type}
+                </div>
+                
+                <div className="absolute bottom-4 left-4 text-white">
+                  <p className="text-sm font-bold flex items-center gap-1.5">
+                    <MapPin size={14} className="text-yellow-400" /> 
+                    {venue.city} <span className="text-gray-400">/</span> {venue.district}
+                  </p>
+                </div>
+
+                <div className="absolute bottom-4 right-4 bg-white/10 backdrop-blur-md border border-white/20 px-3 py-1.5 rounded-lg text-sm font-bold text-white shadow-sm">
+                   $ {venue.price} <span className="text-xs font-normal text-gray-300">/ {venue.priceUnit}</span>
+                </div>
+              </div>
+
+              {/* Content */}
+              <div className="p-6 flex-1 flex flex-col">
+                <h4 className="font-bold text-xl text-gray-900 mb-2 group-hover:text-yellow-600 transition-colors line-clamp-1">
+                  {venue.name}
+                </h4>
+
+                <p className="text-gray-600 text-sm line-clamp-2 mb-6 flex-1 leading-relaxed">
+                  {venue.description}
+                </p>
+
+                {/* Tags */}
+                <div className="flex flex-wrap gap-2 mb-4">
+                  {venue.amenities.slice(0, 3).map((tag, idx) => (
+                    <span key={idx} className="text-xs bg-gray-100 text-gray-600 px-2 py-1 rounded-md">
+                      #{tag}
+                    </span>
+                  ))}
+                  {venue.amenities.length > 3 && (
+                     <span className="text-xs bg-gray-100 text-gray-600 px-2 py-1 rounded-md">+{venue.amenities.length - 3}</span>
+                  )}
+                </div>
+
+                <div className="flex items-center justify-between text-sm text-gray-500 border-t border-gray-100 pt-4 mt-auto">
+                  <div className="flex items-center gap-2">
+                    <Users size={16} className="text-yellow-500" />
+                    <span className="font-bold text-gray-700">{venue.minCapacity}-{venue.maxCapacity} 人</span>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <Maximize size={16} className="text-yellow-500" />
+                    <span className="font-bold text-gray-700">{venue.size}</span>
+                  </div>
+                </div>
+              </div>
+            </div>
+          ))}
+        </div>
+
+        {/* Empty State */}
+        {filteredVenues.length === 0 && (
+          <div className="text-center py-24 bg-white rounded-2xl border-2 border-dashed border-gray-200">
+            <div className="bg-gray-50 rounded-full w-24 h-24 flex items-center justify-center mx-auto mb-6">
+              <Search className="text-gray-300 h-10 w-10" />
+            </div>
+            <h3 className="text-xl font-bold text-gray-900">找不到符合條件的空間</h3>
+            <p className="text-gray-500 mt-2 max-w-md mx-auto">
+              別擔心，Mamba Space 還有許多隱藏版場地尚未上架。
+              <br/>您可以嘗試調整搜尋條件，或直接聯繫我們的場地顧問。
+            </p>
+            <button 
+              onClick={() => {
+                setSelectedCity("所有城市");
+                setSelectedEnvironment("所有環境");
+                setGuestCount("");
+              }}
+              className="mt-8 px-8 py-3 bg-gray-900 text-white font-bold rounded-xl hover:bg-yellow-500 hover:text-gray-900 transition-colors shadow-lg"
+            >
+              重置搜尋條件
+            </button>
+          </div>
+        )}
+      </main>
+
+      {/* Footer */}
+      <footer className="bg-gray-900 text-white py-16 mt-20 border-t-4 border-yellow-500">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 grid grid-cols-1 md:grid-cols-4 gap-12">
+          <div className="col-span-1 md:col-span-2">
+            <div className="flex items-center gap-2 mb-6">
+              <div className="bg-white p-1.5 rounded text-gray-900">
+                 <Building size={20} />
+              </div>
+              <h3 className="text-2xl font-black tracking-wider uppercase">Mamba Space</h3>
+            </div>
+            <p className="text-gray-400 leading-relaxed max-w-sm mb-6">
+              由 <strong className="text-white">黑曼巴整合行銷有限公司</strong> 營運。
+              我們不只提供場地，更提供活動成功的無限可能。從北到南，為您連結全台灣最優質的活動空間。
+            </p>
+            <div className="flex gap-4">
+              <div className="w-10 h-10 rounded-full bg-gray-800 flex items-center justify-center hover:bg-yellow-500 hover:text-gray-900 transition-all cursor-pointer">
+                <span className="font-bold">FB</span>
+              </div>
+              <div className="w-10 h-10 rounded-full bg-gray-800 flex items-center justify-center hover:bg-yellow-500 hover:text-gray-900 transition-all cursor-pointer">
+                <span className="font-bold">IG</span>
+              </div>
+              <div className="w-10 h-10 rounded-full bg-gray-800 flex items-center justify-center hover:bg-yellow-500 hover:text-gray-900 transition-all cursor-pointer">
+                <span className="font-bold">YT</span>
+              </div>
+            </div>
+          </div>
+          
+          <div>
+            <h4 className="text-yellow-500 font-bold mb-6 tracking-wider text-sm uppercase">平台服務</h4>
+            <ul className="space-y-4 text-sm text-gray-400">
+              <li><a href="#" className="hover:text-white transition-colors flex items-center gap-2"><Check size={14} className="text-yellow-500"/> 關於 Mamba Space</a></li>
+              <li><a href="#" className="hover:text-white transition-colors flex items-center gap-2"><Check size={14} className="text-yellow-500"/> 空間主登錄</a></li>
+              <li><a href="#" className="hover:text-white transition-colors flex items-center gap-2"><Check size={14} className="text-yellow-500"/> 企業合作方案</a></li>
+              <li><a href="#" className="hover:text-white transition-colors flex items-center gap-2"><Check size={14} className="text-yellow-500"/> 隱私權政策</a></li>
+            </ul>
+          </div>
+          
+          <div>
+            <h4 className="text-yellow-500 font-bold mb-6 tracking-wider text-sm uppercase">聯絡資訊</h4>
+            <ul className="space-y-4 text-sm text-gray-400">
+              <li className="flex items-start gap-3">
+                <Building className="shrink-0 mt-1 text-gray-600" size={16} />
+                <span>黑曼巴整合行銷有限公司<br/><span className="text-xs text-gray-600">Black Mamba Integrated Marketing Co., Ltd.</span></span>
+              </li>
+              <li className="flex items-center gap-3">
+                <Mail className="shrink-0 text-gray-600" size={16} />
+                <a href="mailto:mamba.bolton@mambasutdio.com" className="hover:text-yellow-400 transition-colors">mamba.bolton@mambasutdio.com</a>
+              </li>
+              <li className="flex items-center gap-3">
+                <Phone className="shrink-0 text-gray-600" size={16} />
+                <span className="font-mono">0987141529</span>
+              </li>
+              <li className="flex items-start gap-3">
+                <MapPin className="shrink-0 mt-1 text-gray-600" size={16} />
+                <span>台北市松山區南京東路四段1號8樓</span>
+              </li>
+            </ul>
+          </div>
+        </div>
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 mt-16 pt-8 border-t border-gray-800 text-sm text-center text-gray-600">
+          &copy; 2024 Black Mamba Integrated Marketing Co., Ltd. All rights reserved.
+        </div>
+      </footer>
+
+      {/* Modal Detail View */}
+      {selectedVenue && (
+        <div className="fixed inset-0 z-50 overflow-y-auto" aria-labelledby="modal-title" role="dialog" aria-modal="true">
+          {/* Backdrop */}
+          <div className="flex items-end justify-center min-h-screen pt-4 px-4 pb-20 text-center sm:block sm:p-0">
+            <div 
+              className="fixed inset-0 bg-gray-900 bg-opacity-90 transition-opacity backdrop-blur-sm" 
+              aria-hidden="true"
+              onClick={() => setSelectedVenue(null)}
+            ></div>
+
+            <span className="hidden sm:inline-block sm:align-middle sm:h-screen" aria-hidden="true">&#8203;</span>
+
+            <div className="inline-block align-bottom bg-white rounded-2xl text-left overflow-hidden shadow-2xl transform transition-all sm:my-8 sm:align-middle sm:max-w-5xl sm:w-full border border-gray-200">
+              
+              {/* Modal Image Header */}
+              <div className="relative h-72 sm:h-96 group">
+                <img 
+                  src={selectedVenue.image} 
+                  alt={selectedVenue.name} 
+                  className="w-full h-full object-cover"
+                />
+                <button 
+                  onClick={() => setSelectedVenue(null)}
+                  className="absolute top-6 right-6 bg-black/50 hover:bg-black text-white rounded-full p-2.5 transition-colors backdrop-blur-md z-10"
+                >
+                  <X size={24} />
+                </button>
+                <div className="absolute inset-0 bg-gradient-to-t from-black via-black/20 to-transparent">
+                  <div className="absolute bottom-0 left-0 right-0 p-8 sm:p-10">
+                    <div className="flex items-center gap-3 mb-3">
+                      <span className="inline-block px-3 py-1 rounded bg-yellow-500 text-black text-xs font-bold uppercase tracking-wider flex items-center gap-1">
+                        {selectedVenue.environment === "戶外" ? <Sun size={12}/> : <Building size={12}/>}
+                        {selectedVenue.environment}
+                      </span>
+                       <span className="inline-block px-3 py-1 rounded bg-white/20 backdrop-blur-md text-white border border-white/30 text-xs font-bold uppercase tracking-wider">
+                        {selectedVenue.type}
+                      </span>
+                      {selectedVenue.priceUnit.includes("包") && (
+                        <span className="inline-block px-3 py-1 rounded bg-indigo-600 text-white text-xs font-bold uppercase tracking-wider">
+                          包場限定
+                        </span>
+                      )}
+                    </div>
+                    <h2 className="text-3xl sm:text-5xl font-black text-white mb-2 shadow-sm">{selectedVenue.name}</h2>
+                    <p className="text-gray-200 flex items-center gap-2 text-lg font-medium">
+                      <MapPin size={18} className="text-yellow-400" />
+                      {selectedVenue.city} {selectedVenue.district}
+                    </p>
+                  </div>
+                </div>
+              </div>
+
+              {/* Modal Content */}
+              <div className="px-8 py-8 sm:px-12 bg-white">
+                <div className="grid grid-cols-1 lg:grid-cols-3 gap-12">
+                  
+                  {/* Left Column: Details */}
+                  <div className="lg:col-span-2 space-y-10">
+                    
+                    {/* Key Stats */}
+                    <div className="grid grid-cols-3 gap-4">
+                      <div className="text-center p-5 bg-gray-50 rounded-2xl border border-gray-100">
+                        <Users size={28} className="text-gray-400 mx-auto mb-3" />
+                        <span className="block text-xs text-gray-500 uppercase tracking-wide font-bold">容納人數</span>
+                        <div className="font-black text-xl text-gray-900 mt-1">{selectedVenue.minCapacity}-{selectedVenue.maxCapacity} <span className="text-sm text-gray-500 font-normal">人</span></div>
+                      </div>
+                      <div className="text-center p-5 bg-gray-50 rounded-2xl border border-gray-100">
+                        <Maximize size={28} className="text-gray-400 mx-auto mb-3" />
+                        <span className="block text-xs text-gray-500 uppercase tracking-wide font-bold">空間大小</span>
+                         <div className="font-black text-xl text-gray-900 mt-1">{selectedVenue.size}</div>
+                      </div>
+                      <div className="text-center p-5 bg-gray-50 rounded-2xl border border-gray-100">
+                         <DollarSign size={28} className="text-gray-400 mx-auto mb-3" />
+                         <span className="block text-xs text-gray-500 uppercase tracking-wide font-bold">參考價格</span>
+                         <div className="font-black text-xl text-gray-900 mt-1">${selectedVenue.price}</div>
+                         <div className="text-xs text-gray-500 mt-1">/ {selectedVenue.priceUnit}</div>
+                      </div>
+                    </div>
+
+                    <div>
+                      <h3 className="text-xl font-bold text-gray-900 mb-4 flex items-center gap-2">
+                        <div className="w-1 h-6 bg-yellow-500 rounded-full"></div> 關於此空間
+                      </h3>
+                      <p className="text-gray-600 leading-relaxed text-lg">
+                        {selectedVenue.description}
+                      </p>
+                    </div>
+
+                    <div>
+                      <h3 className="text-xl font-bold text-gray-900 mb-4 flex items-center gap-2">
+                         <div className="w-1 h-6 bg-yellow-500 rounded-full"></div> 場地設備
+                      </h3>
+                      <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
+                        {selectedVenue.amenities.map((item, index) => (
+                          <div key={index} className="flex items-center gap-3 text-gray-700 bg-white border border-gray-200 p-3 rounded-xl hover:border-yellow-400 hover:shadow-sm transition-all">
+                            <span className="text-gray-400 bg-gray-50 p-2 rounded-lg">
+                              {getAmenityIcon(item)}
+                            </span>
+                            <span className="font-bold text-sm">{item}</span>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+
+                     {/* Notice Block */}
+                    <div className="bg-blue-50 p-6 rounded-xl border border-blue-100 flex gap-4">
+                      <Info className="text-blue-500 shrink-0" />
+                      <div className="text-sm text-blue-800">
+                        <p className="font-bold mb-1">預訂須知</p>
+                        <p>本場地熱門時段需提前 2 個月預約。取消政策依雙方合約為主。如需場勘請先填寫右側表單。</p>
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Right Column: Action */}
+                  <div className="lg:col-span-1">
+                    <div className="bg-gray-900 text-white p-8 rounded-2xl sticky top-6 shadow-xl">
+                      <div className="flex items-center gap-3 mb-8 border-b border-gray-700 pb-6">
+                         <div className="w-12 h-12 rounded-full bg-yellow-500 flex items-center justify-center text-gray-900 font-black text-lg">
+                           MB
+                         </div>
+                         <div>
+                           <p className="text-xs text-gray-400 uppercase font-bold tracking-wider">Managed by</p>
+                           <p className="text-base font-bold text-white">黑曼巴整合行銷</p>
+                         </div>
+                      </div>
+
+                      <h4 className="font-bold text-2xl text-white mb-2">想在這裡辦活動？</h4>
+                      <p className="text-sm text-gray-400 mb-8 leading-relaxed">
+                        我們提供一站式服務，包含場地租借、活動企劃、硬體搭建與餐飲安排。
+                      </p>
+                      
+                      <button className="w-full bg-yellow-500 text-gray-900 py-4 rounded-xl font-bold hover:bg-yellow-400 transition-colors shadow-lg shadow-yellow-500/20 mb-4 flex items-center justify-center gap-2 text-lg">
+                        <Mail size={20} />
+                        立即詢問報價
+                      </button>
+                      <button className="w-full bg-transparent text-white border-2 border-gray-700 py-3 rounded-xl font-bold hover:border-white transition-colors">
+                        預約現場場勘
+                      </button>
+
+                      <div className="mt-8 pt-6 border-t border-gray-800 text-center">
+                        <p className="text-xs text-gray-500 mb-2 uppercase tracking-widest">Customer Service</p>
+                        <p className="text-2xl font-mono font-bold text-white tracking-wider">0987141529</p>
+                        <p className="text-xs text-gray-500 mt-2">週一至週五 09:00 - 18:00</p>
+                      </div>
+                    </div>
+                  </div>
+
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+    </div>
+  );
+}
