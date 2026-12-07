@@ -1,0 +1,225 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>輪播後台管理</title>
+<style>
+  :root { --bg:#f5f6f8; --card:#fff; --fg:#1d2026; --mute:#6b7280; --line:#e5e7eb; --accent:#2f6fed; --danger:#e5484d; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--fg); font-family:system-ui,-apple-system,"Noto Sans TC",sans-serif; }
+  header { position:sticky; top:0; z-index:5; background:var(--card); border-bottom:1px solid var(--line);
+           padding:14px 20px; display:flex; flex-wrap:wrap; align-items:center; gap:12px; }
+  h1 { font-size:18px; margin:0; flex:1; min-width:160px; }
+  .btn { border:1px solid var(--line); background:var(--card); color:var(--fg); border-radius:10px; padding:9px 14px;
+         font-size:14px; font-weight:600; cursor:pointer; text-decoration:none; display:inline-flex; align-items:center; gap:6px; }
+  .btn.primary { background:var(--accent); border-color:var(--accent); color:#fff; }
+  .btn.danger { color:var(--danger); }
+  .btn:disabled { opacity:.4; cursor:default; }
+  main { max-width:1100px; margin:0 auto; padding:20px; }
+  .panel { background:var(--card); border:1px solid var(--line); border-radius:14px; padding:16px; margin-bottom:20px;
+           display:flex; flex-wrap:wrap; gap:18px 28px; align-items:center; font-size:14px; }
+  .panel label { display:flex; align-items:center; gap:8px; }
+  .panel input[type=number] { width:70px; padding:6px 8px; border:1px solid var(--line); border-radius:8px; font-size:14px; }
+  .panel select { padding:6px 8px; border:1px solid var(--line); border-radius:8px; font-size:14px; }
+  .meta { color:var(--mute); font-size:13px; margin:0 0 10px; }
+  #grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(170px,1fr)); gap:14px; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:14px; overflow:hidden; position:relative;
+          user-select:none; touch-action:pan-y; }
+  .card.dragging { opacity:.4; }
+  .card.over { outline:3px dashed var(--accent); outline-offset:-3px; }
+  .thumb { aspect-ratio:9/16; background:#111; position:relative; cursor:grab; }
+  .thumb img, .thumb video { width:100%; height:100%; object-fit:cover; display:block; pointer-events:none; }
+  .badge { position:absolute; top:8px; left:8px; background:#000b; color:#fff; font-size:12px; font-weight:700; padding:3px 8px; border-radius:6px; }
+  .type { position:absolute; top:8px; right:8px; background:#000b; color:#fff; font-size:12px; padding:3px 7px; border-radius:6px; }
+  .info { padding:10px; font-size:13px; }
+  .fn { font-weight:700; }
+  .on { color:var(--mute); font-size:12px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; margin-top:2px; }
+  .acts { display:flex; gap:6px; margin-top:8px; }
+  .acts .btn { padding:6px 8px; font-size:13px; flex:1; justify-content:center; }
+  #empty { text-align:center; color:var(--mute); padding:60px 0; display:none; }
+  #drop { border:2px dashed var(--line); border-radius:14px; padding:18px; text-align:center; color:var(--mute); margin-bottom:20px; font-size:14px; }
+  #drop.hot { border-color:var(--accent); color:var(--accent); background:#eef3ff; }
+  #toast { position:fixed; bottom:20px; left:50%; transform:translateX(-50%); background:#1d2026; color:#fff; padding:10px 16px;
+           border-radius:10px; font-size:14px; opacity:0; transition:opacity .3s; pointer-events:none; }
+  input[type=file] { display:none; }
+</style>
+</head>
+<body>
+<header>
+  <h1>📺 輪播後台管理</h1>
+  <a class="btn" href="/tv" target="_blank">開啟電視畫面</a>
+  <a class="btn" href="/" target="_blank">前台上傳頁</a>
+  <button class="btn primary" id="addBtn">＋ 新增圖片/影片</button>
+  <input type="file" id="file" accept="image/*,video/*" multiple>
+</header>
+
+<main>
+  <div class="panel">
+    <label>圖片顯示秒數 <input type="number" id="dur" min="1" max="600"></label>
+    <label><input type="checkbox" id="shuffle"> 隨機播放</label>
+    <label>畫面填滿
+      <select id="fit"><option value="contain">完整顯示（留黑邊）</option><option value="cover">填滿裁切</option></select>
+    </label>
+    <label>轉場
+      <select id="transition"><option value="fade">淡入淡出</option><option value="none">無</option></select>
+    </label>
+  </div>
+
+  <div id="drop">把檔案拖曳到這裡也可以新增</div>
+  <p class="meta" id="meta"></p>
+  <div id="grid"></div>
+  <div id="empty">目前沒有任何項目，請新增或用手機上傳。</div>
+</main>
+<div id="toast"></div>
+
+<script>
+const $ = (id) => document.getElementById(id);
+let items = [];
+let dragId = null;
+
+function toast(msg) { const t = $('toast'); t.textContent = msg; t.style.opacity = 1; clearTimeout(t._h); t._h = setTimeout(() => t.style.opacity = 0, 2000); }
+async function api(method, url, body) {
+  const r = await fetch(url, { method, headers: { 'Content-Type': 'application/json' }, body: body && JSON.stringify(body) });
+  if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || r.statusText);
+  return r.json();
+}
+const fmtSize = (n) => n > 1e9 ? (n / 1e9).toFixed(1) + ' GB' : n > 1e6 ? (n / 1e6).toFixed(1) + ' MB' : Math.round(n / 1e3) + ' KB';
+
+// ---- 即時同步 ----
+const es = new EventSource('/api/stream');
+es.addEventListener('playlist', (e) => {
+  const s = JSON.parse(e.data);
+  items = s.items;
+  if (document.activeElement !== $('dur')) $('dur').value = s.settings.imageDuration;
+  $('shuffle').checked = s.settings.shuffle;
+  $('fit').value = s.settings.fit;
+  $('transition').value = s.settings.transition;
+  render();
+});
+
+function render() {
+  const g = $('grid');
+  $('empty').style.display = items.length ? 'none' : 'block';
+  const imgs = items.filter(i => i.type === 'image').length;
+  $('meta').textContent = `共 ${items.length} 個項目（圖片 ${imgs}、影片 ${items.length - imgs}）・拖曳卡片或用箭頭調整播放順序`;
+  g.innerHTML = '';
+  items.forEach((it, idx) => {
+    const c = document.createElement('div');
+    c.className = 'card';
+    c.draggable = true;
+    c.dataset.id = it.id;
+    const media = it.type === 'video'
+      ? `<video src="${it.url}#t=0.5" muted preload="metadata"></video>`
+      : `<img src="${it.url}" loading="lazy">`;
+    c.innerHTML = `
+      <div class="thumb">${media}<span class="badge">#${idx + 1}</span><span class="type">${it.type === 'video' ? '🎬 影片' : '🖼 圖片'}</span></div>
+      <div class="info">
+        <div class="fn"></div>
+        <div class="on"></div>
+        <div class="acts">
+          <button class="btn" data-act="up" ${idx === 0 ? 'disabled' : ''} title="往前">◀</button>
+          <button class="btn" data-act="down" ${idx === items.length - 1 ? 'disabled' : ''} title="往後">▶</button>
+          <button class="btn danger" data-act="del" title="刪除">刪除</button>
+        </div>
+      </div>`;
+    c.querySelector('.fn').textContent = it.filename;
+    c.querySelector('.on').textContent = `${it.originalName || ''} ・ ${fmtSize(it.size)}`;
+    c.querySelector('.on').title = it.originalName || '';
+    g.appendChild(c);
+  });
+}
+
+// ---- 按鈕：上下移、刪除 ----
+$('grid').addEventListener('click', async (e) => {
+  const b = e.target.closest('button[data-act]'); if (!b) return;
+  const id = b.closest('.card').dataset.id;
+  const idx = items.findIndex(i => i.id === id);
+  if (b.dataset.act === 'del') {
+    if (!confirm(`確定刪除 ${items[idx].filename}？`)) return;
+    await api('DELETE', '/api/admin/items/' + id).then(() => toast('已刪除')).catch(err => toast(err.message));
+    return;
+  }
+  const to = b.dataset.act === 'up' ? idx - 1 : idx + 1;
+  const ids = items.map(i => i.id);
+  ids.splice(to, 0, ids.splice(idx, 1)[0]);
+  saveOrder(ids);
+});
+
+async function saveOrder(ids) {
+  items = ids.map(id => items.find(i => i.id === id)); render();
+  await api('PUT', '/api/admin/order', { order: ids }).then(() => toast('順序已更新')).catch(err => toast(err.message));
+}
+
+// ---- 拖曳排序 (桌機) ----
+const grid = $('grid');
+grid.addEventListener('dragstart', (e) => { const c = e.target.closest('.card'); if (!c) return; dragId = c.dataset.id; c.classList.add('dragging'); e.dataTransfer.effectAllowed = 'move'; });
+grid.addEventListener('dragend', () => { dragId = null; grid.querySelectorAll('.card').forEach(c => c.classList.remove('dragging', 'over')); });
+grid.addEventListener('dragover', (e) => {
+  if (!dragId) return; e.preventDefault();
+  const c = e.target.closest('.card');
+  grid.querySelectorAll('.card.over').forEach(x => x !== c && x.classList.remove('over'));
+  if (c && c.dataset.id !== dragId) c.classList.add('over');
+});
+grid.addEventListener('drop', (e) => {
+  if (!dragId) return; e.preventDefault();
+  const c = e.target.closest('.card'); if (!c || c.dataset.id === dragId) return;
+  const ids = items.map(i => i.id);
+  const from = ids.indexOf(dragId), to = ids.indexOf(c.dataset.id);
+  ids.splice(to, 0, ids.splice(from, 1)[0]);
+  saveOrder(ids);
+});
+
+// ---- 長按拖曳排序 (手機觸控) ----
+let touch = null;
+grid.addEventListener('touchstart', (e) => {
+  const c = e.target.closest('.thumb') && e.target.closest('.card'); if (!c) return;
+  touch = { id: c.dataset.id, el: c, timer: setTimeout(() => { touch.active = true; c.classList.add('dragging'); navigator.vibrate?.(30); }, 350) };
+}, { passive: true });
+grid.addEventListener('touchmove', (e) => {
+  if (!touch) return;
+  if (!touch.active) { clearTimeout(touch.timer); touch = null; return; }
+  e.preventDefault();
+  const p = e.touches[0];
+  const over = document.elementFromPoint(p.clientX, p.clientY)?.closest('.card');
+  grid.querySelectorAll('.card.over').forEach(x => x.classList.remove('over'));
+  if (over && over !== touch.el) { over.classList.add('over'); touch.target = over.dataset.id; } else touch.target = null;
+}, { passive: false });
+grid.addEventListener('touchend', () => {
+  if (!touch) return;
+  clearTimeout(touch.timer);
+  if (touch.active && touch.target) {
+    const ids = items.map(i => i.id);
+    const from = ids.indexOf(touch.id), to = ids.indexOf(touch.target);
+    ids.splice(to, 0, ids.splice(from, 1)[0]);
+    saveOrder(ids);
+  } else render();
+  touch = null;
+});
+
+// ---- 設定 ----
+const saveSettings = () => api('PUT', '/api/admin/settings', {
+  imageDuration: Number($('dur').value), shuffle: $('shuffle').checked, fit: $('fit').value, transition: $('transition').value,
+}).then(() => toast('設定已儲存')).catch(err => toast(err.message));
+['dur', 'shuffle', 'fit', 'transition'].forEach(id => $(id).addEventListener('change', saveSettings));
+
+// ---- 新增檔案 ----
+$('addBtn').onclick = () => $('file').click();
+$('file').onchange = (e) => { uploadFiles([...e.target.files]); e.target.value = ''; };
+const drop = $('drop');
+['dragenter', 'dragover'].forEach(ev => drop.addEventListener(ev, (e) => { if (dragId) return; e.preventDefault(); drop.classList.add('hot'); }));
+['dragleave', 'drop'].forEach(ev => drop.addEventListener(ev, () => drop.classList.remove('hot')));
+drop.addEventListener('drop', (e) => { if (dragId) return; e.preventDefault(); uploadFiles([...e.dataTransfer.files]); });
+
+async function uploadFiles(files) {
+  for (let i = 0; i < files.length; i++) {
+    toast(`上傳中 ${i + 1}/${files.length}…`);
+    const fd = new FormData(); fd.append('files', files[i], files[i].name);
+    const r = await fetch('/api/admin/upload', { method: 'POST', body: fd });
+    if (!r.ok) { toast((await r.json().catch(() => ({}))).error || '上傳失敗'); return; }
+  }
+  toast(`已新增 ${files.length} 個檔案`);
+}
+</script>
+</body>
+</html>

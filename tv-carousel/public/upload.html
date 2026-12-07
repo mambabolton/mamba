@@ -1,0 +1,143 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#111318">
+<link rel="manifest" href="/static/manifest.json">
+<title>上傳到電視</title>
+<style>
+  :root { --bg:#111318; --card:#1c1f26; --fg:#f2f3f5; --mute:#9aa0aa; --accent:#4f8cff; --ok:#3ecf8e; --err:#ff5c5c; }
+  * { box-sizing:border-box; }
+  body { margin:0; min-height:100dvh; background:var(--bg); color:var(--fg);
+         font-family:system-ui,-apple-system,"Noto Sans TC",sans-serif;
+         display:flex; flex-direction:column; padding:env(safe-area-inset-top) 20px 24px; }
+  header { padding:24px 0 8px; }
+  h1 { font-size:22px; margin:0; }
+  .sub { color:var(--mute); font-size:14px; margin-top:6px; }
+  .live { display:inline-flex; align-items:center; gap:6px; font-size:13px; color:var(--mute); margin-top:10px; }
+  .dot { width:8px; height:8px; border-radius:50%; background:var(--mute); }
+  .dot.on { background:var(--ok); }
+  main { flex:1; display:flex; flex-direction:column; justify-content:center; gap:16px; }
+  .big { width:100%; border:0; border-radius:24px; padding:30px 20px; font-size:22px; font-weight:700;
+         color:#fff; background:var(--accent); display:flex; flex-direction:column; align-items:center; gap:10px;
+         box-shadow:0 10px 30px rgba(79,140,255,.35); cursor:pointer; }
+  .big:active { transform:scale(.98); }
+  .big svg { width:48px; height:48px; }
+  .row { display:flex; gap:12px; }
+  .small { flex:1; border:1px solid #2c313b; background:var(--card); color:var(--fg); border-radius:16px;
+           padding:16px 8px; font-size:16px; font-weight:600; cursor:pointer; }
+  input[type=file] { display:none; }
+  #pinBox { display:none; }
+  #pinBox input { width:100%; padding:14px; font-size:18px; border-radius:12px; border:1px solid #2c313b;
+                  background:var(--card); color:var(--fg); text-align:center; letter-spacing:4px; }
+  ul { list-style:none; padding:0; margin:0; display:flex; flex-direction:column; gap:8px; }
+  li { background:var(--card); border-radius:12px; padding:12px 14px; font-size:14px; }
+  li .name { display:flex; justify-content:space-between; gap:8px; }
+  li .name span:first-child { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .bar { height:6px; background:#2c313b; border-radius:3px; margin-top:8px; overflow:hidden; }
+  .bar i { display:block; height:100%; width:0; background:var(--accent); transition:width .2s; }
+  .ok { color:var(--ok); } .err { color:var(--err); }
+  footer { color:var(--mute); font-size:13px; text-align:center; margin-top:16px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>📺 上傳到電視輪播</h1>
+  <div class="sub">選好圖片或影片，上傳後電視會立即加入輪播</div>
+  <div class="live"><span class="dot" id="dot"></span><span id="count">連線中…</span></div>
+</header>
+
+<main>
+  <div id="pinBox"><input id="pin" inputmode="numeric" placeholder="輸入上傳 PIN" autocomplete="off"></div>
+
+  <button class="big" id="pickBtn">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 16V4M6 10l6-6 6 6"/><path d="M4 20h16"/></svg>
+    上傳圖片 / 影片
+  </button>
+  <div class="row">
+    <button class="small" id="photoBtn">📷 拍照</button>
+    <button class="small" id="videoBtn">🎬 錄影</button>
+  </div>
+
+  <input type="file" id="pick" accept="image/*,video/*" multiple>
+  <input type="file" id="photo" accept="image/*" capture="environment">
+  <input type="file" id="video" accept="video/*" capture="environment">
+
+  <ul id="list"></ul>
+</main>
+
+<footer>檔名會自動依上傳順序編號（0001、0002…）</footer>
+
+<script>
+const $ = (id) => document.getElementById(id);
+let pinRequired = false;
+
+fetch('/api/config').then(r => r.json()).then(c => {
+  pinRequired = c.pinRequired;
+  if (pinRequired) { $('pinBox').style.display = 'block'; $('pin').value = localStorage.getItem('pin') || ''; }
+});
+
+// 即時顯示目前輪播數量
+function connect() {
+  const es = new EventSource('/api/stream');
+  es.addEventListener('playlist', e => {
+    const s = JSON.parse(e.data);
+    $('dot').classList.add('on');
+    $('count').textContent = `電視正在輪播 ${s.items.length} 個項目`;
+  });
+  es.onerror = () => { $('dot').classList.remove('on'); $('count').textContent = '重新連線中…'; };
+}
+connect();
+
+$('pickBtn').onclick = () => $('pick').click();
+$('photoBtn').onclick = () => $('photo').click();
+$('videoBtn').onclick = () => $('video').click();
+for (const id of ['pick', 'photo', 'video']) {
+  $(id).onchange = (e) => { uploadAll([...e.target.files]); e.target.value = ''; };
+}
+
+// 依選取順序逐一上傳，確保編號順序與選取順序一致
+async function uploadAll(files) {
+  for (const f of files) await uploadOne(f);
+}
+
+function uploadOne(file) {
+  return new Promise((resolve) => {
+    const li = document.createElement('li');
+    li.innerHTML = `<div class="name"><span></span><span class="st">0%</span></div><div class="bar"><i></i></div>`;
+    li.querySelector('.name span').textContent = file.name || (file.type.startsWith('video') ? '影片' : '圖片');
+    $('list').prepend(li);
+    const st = li.querySelector('.st'), bar = li.querySelector('.bar i');
+
+    const fd = new FormData();
+    fd.append('files', file, file.name);
+    const xhr = new XMLHttpRequest();
+    xhr.open('POST', '/api/upload');
+    if (pinRequired) {
+      const pin = $('pin').value.trim();
+      localStorage.setItem('pin', pin);
+      xhr.setRequestHeader('X-Upload-Pin', pin);
+    }
+    xhr.upload.onprogress = (e) => {
+      if (e.lengthComputable) { const p = Math.round(e.loaded / e.total * 100); bar.style.width = p + '%'; st.textContent = p + '%'; }
+    };
+    xhr.onload = () => {
+      let body = {}; try { body = JSON.parse(xhr.responseText); } catch {}
+      if (xhr.status === 200 && body.added && body.added[0]) {
+        bar.style.width = '100%';
+        st.className = 'st ok';
+        st.textContent = '✓ ' + body.added[0].filename;
+      } else {
+        st.className = 'st err';
+        st.textContent = body.error || '失敗';
+      }
+      resolve();
+    };
+    xhr.onerror = () => { st.className = 'st err'; st.textContent = '網路錯誤'; resolve(); };
+    xhr.send(fd);
+  });
+}
+</script>
+</body>
+</html>

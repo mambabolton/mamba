@@ -1,0 +1,190 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TV 輪播</title>
+<style>
+  html, body { margin:0; height:100%; background:#000; overflow:hidden; cursor:none; }
+  #stage { position:fixed; left:50%; top:50%; transform:translate(-50%,-50%); width:100vw; height:100vh; background:#000; overflow:hidden; }
+  /* ?rotate=90 或 270：電視本身輸出橫向、但實體轉成直立時使用 */
+  body.r90  #stage { width:100vh; height:100vw; transform:translate(-50%,-50%) rotate(90deg); }
+  body.r270 #stage { width:100vh; height:100vw; transform:translate(-50%,-50%) rotate(-90deg); }
+  .layer { position:absolute; inset:0; opacity:0; transition:opacity .8s ease; display:flex; align-items:center; justify-content:center; }
+  .layer.show { opacity:1; }
+  body.nofade .layer { transition:none; }
+  .layer img, .layer video { width:100%; height:100%; object-fit:contain; display:block; }
+  body.cover .layer img, body.cover .layer video { object-fit:cover; }
+  #empty { position:absolute; inset:0; display:none; flex-direction:column; align-items:center; justify-content:center;
+           color:#aaa; font-family:system-ui,"Noto Sans TC",sans-serif; text-align:center; gap:16px; }
+  #empty .t { font-size:5vmin; color:#fff; }
+  #empty .s { font-size:2.6vmin; }
+  #hint { position:fixed; bottom:12px; right:12px; color:#fff8; font:14px system-ui; background:#0008;
+          padding:6px 10px; border-radius:8px; transition:opacity 1s; pointer-events:none; }
+  #offline { position:fixed; top:10px; right:10px; width:10px; height:10px; border-radius:50%; background:#f44; display:none; }
+</style>
+</head>
+<body>
+<div id="stage">
+  <div class="layer" id="A"></div>
+  <div class="layer" id="B"></div>
+  <div id="empty">
+    <div class="t">等待上傳中…</div>
+    <div class="s">用手機打開上傳頁面，上傳圖片或影片即可開始輪播</div>
+  </div>
+</div>
+<div id="hint">點一下畫面：全螢幕＋開啟聲音</div>
+<div id="offline"></div>
+
+<script>
+const params = new URLSearchParams(location.search);
+if (params.get('rotate') === '90') document.body.classList.add('r90');
+if (params.get('rotate') === '270') document.body.classList.add('r270');
+
+let items = [];            // 伺服器上的播放清單
+let settings = { imageDuration: 8, shuffle: false, fit: 'contain', transition: 'fade' };
+let order = [];            // 本輪播放順序 (id 陣列)
+let pos = -1;              // 目前在 order 中的位置
+let currentId = null;
+let timer = null;
+let muted = true;
+let front = document.getElementById('A'), back = document.getElementById('B');
+
+const byId = (id) => items.find(i => i.id === id);
+const shuffle = (a) => { a = a.slice(); for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
+
+function applySettings() {
+  document.body.classList.toggle('cover', settings.fit === 'cover');
+  document.body.classList.toggle('nofade', settings.transition === 'none');
+}
+
+// 播放清單更新時：保留正在播的項目，重新安排之後的順序
+function onPlaylist(state) {
+  const shuffleChanged = settings.shuffle !== state.settings.shuffle;
+  items = state.items;
+  settings = state.settings;
+  applySettings();
+  const ids = items.map(i => i.id);
+
+  if (!ids.length) { stopAll(); return; }
+
+  if (!settings.shuffle) {
+    order = ids;
+  } else if (shuffleChanged || !order.length) {
+    order = shuffle(ids);
+  } else {
+    // 隨機模式：移除被刪的，新上傳的隨機插入到「尚未播放」的位置
+    const keep = order.filter(id => ids.includes(id));
+    const fresh = ids.filter(id => !keep.includes(id));
+    let curIdx = keep.indexOf(currentId);
+    for (const id of fresh) {
+      const at = curIdx + 1 + Math.floor(Math.random() * (keep.length - curIdx));
+      keep.splice(at, 0, id);
+    }
+    order = keep;
+  }
+
+  const idx = order.indexOf(currentId);
+  if (idx >= 0) {
+    pos = idx;
+    // 只剩一個且是圖片時，讓它持續顯示；若原本停在單張，新增項目後要重新排程
+    if (!timer && byId(currentId).type === 'image') schedule(byId(currentId));
+    document.querySelectorAll('video').forEach(v => v.loop = order.length === 1);
+  } else {
+    // 目前項目被刪除或首次載入
+    pos = -1;
+    next();
+  }
+}
+
+function stopAll() {
+  clearTimeout(timer); timer = null;
+  currentId = null; order = []; pos = -1;
+  for (const l of [front, back]) { l.classList.remove('show'); l.innerHTML = ''; }
+  document.getElementById('empty').style.display = 'flex';
+}
+
+function next() {
+  clearTimeout(timer); timer = null;
+  if (!order.length) return stopAll();
+  pos++;
+  if (pos >= order.length) {
+    pos = 0;
+    if (settings.shuffle && order.length > 1) {
+      // 每一輪重新洗牌，並避免同一個連續播放兩次
+      let o; do { o = shuffle(order); } while (o[0] === currentId);
+      order = o;
+    }
+  }
+  show(byId(order[pos]));
+}
+
+function show(item) {
+  document.getElementById('empty').style.display = 'none';
+  // 只有一個項目且就是目前這個：不重新載入
+  if (item.id === currentId && front.firstChild) {
+    if (item.type === 'video') { const v = front.querySelector('video'); v.currentTime = 0; v.play().catch(() => {}); }
+    else schedule(item);
+    return;
+  }
+  currentId = item.id;
+  back.innerHTML = '';
+  let el;
+  if (item.type === 'video') {
+    el = document.createElement('video');
+    el.src = item.url;
+    el.muted = muted;
+    el.playsInline = true;
+    el.preload = 'auto';
+    el.loop = order.length === 1;
+    el.onended = () => { if (currentId === item.id) next(); };
+    el.onerror = () => { if (currentId === item.id) setTimeout(next, 1000); };
+    el.oncanplay = () => { el.oncanplay = null; swap(); el.play().catch(() => { el.muted = true; el.play().catch(() => {}); }); };
+  } else {
+    el = document.createElement('img');
+    el.src = item.url;
+    el.onload = () => { swap(); schedule(item); };
+    el.onerror = () => { if (currentId === item.id) setTimeout(next, 1000); };
+  }
+  back.appendChild(el);
+}
+
+function swap() {
+  const old = front;
+  front = back; back = old;
+  front.classList.add('show');
+  back.classList.remove('show');
+  const v = back.querySelector('video'); if (v) v.pause();
+  setTimeout(() => { if (!back.classList.contains('show')) back.innerHTML = ''; }, 900);
+}
+
+function schedule(item) {
+  clearTimeout(timer); timer = null;
+  if (order.length <= 1) return; // 只有一張圖：持續顯示
+  timer = setTimeout(next, settings.imageDuration * 1000);
+}
+
+// ---- 即時連線 ----
+function connect() {
+  const es = new EventSource('/api/stream');
+  es.addEventListener('playlist', e => { document.getElementById('offline').style.display = 'none'; onPlaylist(JSON.parse(e.data)); });
+  es.onerror = () => { document.getElementById('offline').style.display = 'block'; };
+}
+connect();
+
+// ---- 點一下：全螢幕 + 開聲音 ----
+document.addEventListener('click', () => {
+  muted = false;
+  document.querySelectorAll('video').forEach(v => v.muted = false);
+  document.documentElement.requestFullscreen?.().catch(() => {});
+  document.getElementById('hint').style.opacity = 0;
+});
+setTimeout(() => document.getElementById('hint').style.opacity = 0, 8000);
+
+// 防止螢幕休眠
+async function keepAwake() { try { await navigator.wakeLock?.request('screen'); } catch {} }
+keepAwake();
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') keepAwake(); });
+</script>
+</body>
+</html>
