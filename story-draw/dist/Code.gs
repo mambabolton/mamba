@@ -1,4 +1,4 @@
-// 由 npm run build 產生，請改 src/ 裡的檔案。版本 1.2.0
+// 由 npm run build 產生，請改 src/ 裡的檔案。版本 1.2.1
 
 // 把試算表的每個分頁當成一張資料表。欄位標題用中文，方便直接打開看。
 // 名稱結尾是底線的函式，網頁無法直接呼叫；沒有底線的函式任何人都叫得到，只能有 7-main.gs 裡那幾個。
@@ -393,6 +393,12 @@ function ocr_(who, req) {
 const plain_ = (text) => String(text).normalize('NFKC').toLowerCase();
 const NOT_ACCOUNT_ = /^(\d+[smhdw]?|[45]g|lte|wi-?fi|am|pm|ig|fb|instagram|facebook|reels?|posts?|stories|story|your|followers?|following|message|sponsored|live)$/;
 
+/** 標籤要完整相同：#googlepixel10 不算 #googlepixel。文字辨識可能在中文標籤中間加空白，所以忽略空白；英數字之間的空白視為標籤結束。 */
+function hasTag_(text, tag) {
+  const pattern = tag.split('').map((c) => c.replace(/[^\p{L}\p{N}_]/u, '\\$&')).join('[ \\t]*');
+  return new RegExp(`#[ \\t]*${pattern}(?![\\p{L}\\p{N}_])`, 'u').test(text);
+}
+
 /**
  * 從辨識出的文字猜發布者帳號：取最上面幾行裡，第一個像帳號、又不是標註的字串。
  * 只用來預先填入欄位，一定要由工作人員和照片核對。
@@ -402,15 +408,21 @@ function readScreen_(text, campaign) {
   const all = lines.join('\n');
   const ownStory = lines.slice(0, 6).some((l) => /你的限時動態|您的限時動態|your story/.test(l));
   let account = null;
+  // 帳號後面應該是「1 小時」；只剩「小時」表示數字被黏進帳號，例如 name_99 讀成 name_991。
+  let glued = false;
   if (!ownStory) for (const line of lines.slice(0, 8)) {
-    account = line.split(/[\s·•|,:]+/).find((t) => /^[a-z0-9._]{3,30}$/.test(t) && /[a-z]/.test(t) && !NOT_ACCOUNT_.test(t) && t !== campaign.official_ig) || null;
-    if (account) break;
+    const words = line.split(/[\s·•|,:]+/);
+    account = words.find((t) => /^[a-z0-9._]{3,30}$/.test(t) && /[a-z]/.test(t) && !NOT_ACCOUNT_.test(t) && t !== campaign.official_ig) || null;
+    if (account) {
+      glued = /\d$/.test(account) && /^(小時|分鐘|分|秒|天)/.test(words[words.indexOf(account) + 1] || '');
+      break;
+    }
   }
   const checks = [];
   if (campaign.official_ig) checks.push({ label: `@${campaign.official_ig}`, found: all.split(/[^a-z0-9._]+/).includes(campaign.official_ig) });
-  if (campaign.hashtag) checks.push({ label: `#${campaign.hashtag}`, found: all.replace(/[ \t]/g, '').includes(`#${plain_(campaign.hashtag)}`) });
+  if (campaign.hashtag) checks.push({ label: `#${campaign.hashtag}`, found: hasTag_(all, plain_(campaign.hashtag)) });
   const met = !checks.length || (campaign.share_rule === 'all' ? checks.every((c) => c.found) : checks.some((c) => c.found));
-  return { account, ownStory, checks, met };
+  return { account, glued, ownStory, checks, met };
 }
 
 // 每場活動在雲端硬碟裡有自己的資料夾，放照片和一份試算表。
@@ -639,7 +651,7 @@ function adminRoute_(req) {
 
 // 對外入口。這個檔案裡的函式沒有底線，任何打開網頁的人都能呼叫，所以不可回傳密碼或名單。
 
-const VERSION_ = '1.2.0';
+const VERSION_ = '1.2.1';
 
 /** 網頁。現場畫面與控制後台是同一頁，用按鈕切換。 */
 function doGet() {

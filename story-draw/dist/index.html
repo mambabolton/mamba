@@ -631,7 +631,7 @@ function identify(platform, value = '', crop = null, seen = null) {
   api('ocr', { photo: photos.at(-1) }).then((r) => {
     if (!form.isConnected) return;
     seen = r;
-    reading.textContent = !r.read ? '文字辨識暫時不能用，請照著照片輸入帳號。' : r.ownStory ? '這個畫面只有「你的限時動態」，沒有帳號。請再拍粉絲的個人檔案。' : r.account ? '已填入讀到的帳號，請和照片逐字核對，留意 l、1、0、o、句點和底線。點照片可以放大。' : '照片上讀不到帳號，請直接輸入。';
+    reading.textContent = !r.read ? '文字辨識暫時不能用，請照著照片輸入帳號。' : r.ownStory ? '這個畫面只有「你的限時動態」，沒有帳號。請再拍粉絲的個人檔案。' : r.account && r.glued ? '已填入讀到的帳號，但最後的數字可能是限動時間（例如「1 小時」的 1）。請和照片逐字核對。' : r.account ? '已填入讀到的帳號，請和照片逐字核對，留意 l、1、0、o、句點和底線。點照片可以放大。' : '照片上讀不到帳號，請直接輸入。';
     if (r.account && !input.value && select.value === 'ig') input.value = r.account;
   });
 }
