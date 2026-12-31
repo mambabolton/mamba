@@ -34,7 +34,7 @@ function campaign(rules = {}, gifts = [['海報'], ['貼紙']]) {
 }
 
 test('網頁只叫得到固定的幾個函式，而且都不會洩漏密碼', () => {
-  assert.deepEqual(g.publicFunctions, ['api', 'changePassword', 'daily', 'doGet', 'onOpen', 'setup', 'showPassword', 'sync']);
+  assert.deepEqual(g.publicFunctions, ['api', 'changePassword', 'daily', 'doGet', 'doPost', 'onOpen', 'setup', 'showPassword', 'sync']);
   assert.throws(() => g.env.setup(), /網頁裡沒有/);
   assert.throws(() => g.env.showPassword(), /網頁裡沒有/);
   assert.throws(() => g.env.changePassword(), /網頁裡沒有/);
@@ -345,4 +345,13 @@ test('從 1.0 版更新：資料搬到新欄位，沿用密碼，改用指定的
   assert.equal(JSON.stringify([x.table('登記'), x.table('活動')]), before, '重複設定不會改動資料');
   assert.equal(x.triggers.length, 2);
   assert.equal(x.table('統計').length, 0);
+});
+
+test('掃描頁從別的網站送資料進來，結果和原本相同', () => {
+  const post = (contents) => JSON.parse(g.env.doPost({ postData: { contents } }).text);
+  const c = campaign();
+  assert.deepEqual(post(JSON.stringify({ route: 'start' })), JSON.parse(JSON.stringify(g.api({ route: 'start' }))));
+  assert.equal(post(JSON.stringify({ route: 'check', campaign_id: c.id, platform: 'ig', account: 'post.fan' })).state, 'available');
+  assert.equal(post(JSON.stringify({ route: 'admin', code: 'wrong-password-000', method: 'GET', path: 'campaigns' })).error, 'bad_code');
+  assert.equal(post('不是 JSON').error, 'not_found');
 });

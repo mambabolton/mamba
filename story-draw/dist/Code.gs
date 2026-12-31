@@ -1,4 +1,4 @@
-// 由 npm run build 產生，請改 src/ 裡的檔案。版本 1.2.1
+// 由 npm run build 產生，請改 src/ 裡的檔案。版本 1.3.0
 
 // 把試算表的每個分頁當成一張資料表。欄位標題用中文，方便直接打開看。
 // 名稱結尾是底線的函式，網頁無法直接呼叫；沒有底線的函式任何人都叫得到，只能有 7-main.gs 裡那幾個。
@@ -390,7 +390,13 @@ function ocr_(who, req) {
   }
 }
 
-const plain_ = (text) => String(text).normalize('NFKC').toLowerCase();
+// 從讀到的文字判斷帳號、標註與標籤。伺服器與即時掃描（site）共用這個檔案，所以不可使用 Google 的功能。
+
+// 手機端的辨識會把「小時、分鐘、限時動態」讀成簡體，先統一。
+const plain_ = (text) => String(text).normalize('NFKC').toLowerCase().replace(/小时/g, '小時').replace(/分钟/g, '分鐘').replace(/限时动态/g, '限時動態');
+// IG 帳號沒有大寫，所以小寫字之間的大寫 I 其實是小寫 l。
+const fixL_ = (text) => String(text).normalize('NFKC').replace(/[A-Za-z0-9._]{3,30}/g, (t) => (/[a-z]/.test(t) ? t.replace(/I/g, 'l') : t));
+const AGE_ = /^(\d{1,2}(小時|分鐘|分|秒|天|週|[smhdw])|(小時|分鐘|分|秒|天|週))/;
 const NOT_ACCOUNT_ = /^(\d+[smhdw]?|[45]g|lte|wi-?fi|am|pm|ig|fb|instagram|facebook|reels?|posts?|stories|story|your|followers?|following|message|sponsored|live)$/;
 
 /** 標籤要完整相同：#googlepixel10 不算 #googlepixel。文字辨識可能在中文標籤中間加空白，所以忽略空白；英數字之間的空白視為標籤結束。 */
@@ -405,24 +411,31 @@ function hasTag_(text, tag) {
  */
 function readScreen_(text, campaign) {
   const lines = plain_(text).split('\n').map((l) => l.trim()).filter(Boolean);
+  const heads = plain_(fixL_(text)).split('\n').map((l) => l.trim()).filter(Boolean).slice(0, 8);
   const all = lines.join('\n');
   const ownStory = lines.slice(0, 6).some((l) => /你的限時動態|您的限時動態|your story/.test(l));
-  let account = null;
-  // 帳號後面應該是「1 小時」；只剩「小時」表示數字被黏進帳號，例如 name_99 讀成 name_991。
-  let glued = false;
-  if (!ownStory) for (const line of lines.slice(0, 8)) {
-    const words = line.split(/[\s·•|,:]+/);
-    account = words.find((t) => /^[a-z0-9._]{3,30}$/.test(t) && /[a-z]/.test(t) && !NOT_ACCOUNT_.test(t) && t !== campaign.official_ig) || null;
-    if (account) {
-      glued = /\d$/.test(account) && /^(小時|分鐘|分|秒|天)/.test(words[words.indexOf(account) + 1] || '');
-      break;
-    }
+  // 帳號旁邊有發布時間的那一行最可靠；都沒有時，取最上面像帳號的。
+  let best = null;
+  if (!ownStory) for (const line of heads) {
+    const words = line.replace(/([a-z0-9._])(小時|分鐘)/g, '$1 $2').split(/[\s·•|,:]+/);
+    const at = words.findIndex((t) => /^[a-z0-9._]{3,30}$/.test(t) && /[a-z]/.test(t) && !NOT_ACCOUNT_.test(t) && t !== campaign.official_ig);
+    if (at < 0) continue;
+    const after = words.slice(at + 1).join('');
+    const found = {
+      account: words[at],
+      timed: AGE_.test(after),
+      // 應該是「1 小時」；只剩「小時」表示數字被黏進帳號，例如 name_99 讀成 name_991。
+      glued: /\d$/.test(words[at]) && /^(小時|分鐘|分|秒|天)/.test(after),
+    };
+    if (!best || found.timed) best = found;
+    if (found.timed) break;
   }
+  const { account, timed, glued } = best || { account: null, timed: false, glued: false };
   const checks = [];
   if (campaign.official_ig) checks.push({ label: `@${campaign.official_ig}`, found: all.split(/[^a-z0-9._]+/).includes(campaign.official_ig) });
   if (campaign.hashtag) checks.push({ label: `#${campaign.hashtag}`, found: hasTag_(all, plain_(campaign.hashtag)) });
   const met = !checks.length || (campaign.share_rule === 'all' ? checks.every((c) => c.found) : checks.some((c) => c.found));
-  return { account, glued, ownStory, checks, met };
+  return { account, timed, glued, ownStory, checks, met };
 }
 
 // 每場活動在雲端硬碟裡有自己的資料夾，放照片和一份試算表。
@@ -651,7 +664,7 @@ function adminRoute_(req) {
 
 // 對外入口。這個檔案裡的函式沒有底線，任何打開網頁的人都能呼叫，所以不可回傳密碼或名單。
 
-const VERSION_ = '1.2.1';
+const VERSION_ = '1.3.0';
 
 /** 網頁。現場畫面與控制後台是同一頁，用按鈕切換。 */
 function doGet() {
@@ -670,6 +683,13 @@ function api(req) {
     result = { error: 'unknown' };
   }
   return JSON.stringify(result);
+}
+
+/** 放在其他網站的掃描頁用這個入口，功能和 api 完全相同。 */
+function doPost(e) {
+  let req = null;
+  try { req = JSON.parse(e.postData.contents); } catch (err) { /* 不是 JSON 就當作沒有這個功能 */ }
+  return ContentService.createTextOutput(api(req)).setMimeType(ContentService.MimeType.JSON);
 }
 
 /** 打開試算表時，在上方加入選單。 */

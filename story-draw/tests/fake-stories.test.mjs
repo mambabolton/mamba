@@ -65,3 +65,12 @@ test('10 張假限動：同一帳號第二次領取全部擋下，長得像的�
   for (const [no, account] of STORIES) assert.equal(register(account).error, 'duplicate', `${no} 第二次要擋下`);
   assert.equal(call('check', { platform: 'ig', account: 'demo.lin_ol' }).state, 'similar'); // 09 被讀錯時仍會提醒
 });
+
+test('手機端辨識的文字：簡體時間、大寫 I、時間黏在帳號後面', () => {
+  const read = (t) => { const r = readScreen_(t, { official_ig: 'demo.artist' }); return [r.account, r.timed, r.glued]; };
+  assert.deepEqual(read('活动海报\nposter.shop\nsome.fan_01 3 小时\n@demo.artist'), ['some.fan_01', true, false]); // 有發布時間的那一行優先
+  assert.deepEqual(read('demo.lin_0I 5 小时'), ['demo.lin_0l', true, false]);
+  assert.deepEqual(read('some.fan_013小时'), ['some.fan_013', true, true]);
+  assert.deepEqual(read('some.fan_01 3小时'), ['some.fan_01', true, false]);
+  assert.equal(readScreen_('你的限时动态 3小时', {}).ownStory, true);
+});

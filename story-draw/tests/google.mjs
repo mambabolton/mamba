@@ -93,6 +93,7 @@ export function google({ now = () => new Date(), ocrText = () => '', before: bef
       getFoldersByName: (n) => { const list = [...folders.values()].filter((f) => f.name === n); return { hasNext: () => list.length > 0, next: () => list.shift() }; },
     },
     Drive: { Files: { create: (file, blob, options) => { if (options) throw new Error('Invalid value for ocrLanguage'); const id = randomUUID(); temp.add(id); return { id }; }, remove: (id) => temp.delete(id) } },
+    ContentService: { MimeType: { JSON: 'json' }, createTextOutput: (text) => ({ text, setMimeType() { return this; } }) },
     DocumentApp: { openById: () => ({ getBody: () => ({ getText: () => ocrText() }) }) },
     ScriptApp: { getProjectTriggers: () => triggers, newTrigger: chain },
   };

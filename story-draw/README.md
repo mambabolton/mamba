@@ -4,9 +4,9 @@
 
 **核心規則：每個帳號只能領一次。** 多天的活動可以選「多日單次兌換」（整個活動一次）或「分日多次兌換」（每天一次）。
 
-目前版本 1.2.1，紀錄存在 Google 試算表，照片存在雲端硬碟。1.1 已部署，1.2.1 等 Mamba 更新；真實手機的流程還沒測過。
+目前版本 1.3.0，紀錄存在 Google 試算表，照片存在雲端硬碟。掃描頁放在 GitHub Pages，用手機鏡頭即時辨識；1.3.0 等 Mamba 更新 Google 端，真實手機還沒測過。
 
-只有一個網址，不用登入：
+只有一個網址（`https://mambabolton.github.io/mamba/#k=部署編號`，部署編號只給工作人員，不寫進 repo），不用登入：
 
 | 畫面 | 作用 |
 | --- | --- |
@@ -25,11 +25,13 @@
 
 ## 開發
 
-`src/` 是伺服器程式，`public/` 是網頁。改完後執行 build，產生要貼進 Apps Script 的 `dist/`。沒有外部套件。
+`src/` 是伺服器程式，`public/` 是網頁。改完後執行 build，產生要貼進 Apps Script 的 `dist/`。Google 端沒有外部套件；即時掃描頁使用 PaddleOCR 模型（Apache 2.0）與 ONNX Runtime Web（MIT），推送後由 `.github/workflows/story-draw-site.yml` 發佈。
 
 ```sh
 npm run build
 npm test
+npm install && npm run site   # 準備即時掃描頁（含辨識模型）到 dist/site/
+npm run e2e:live   # 用假鏡頭測試即時掃描
 npm run e2e   # 用模擬的 Google 環境走完整流程，需要 Playwright
 ```
 

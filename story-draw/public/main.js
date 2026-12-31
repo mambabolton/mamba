@@ -45,7 +45,7 @@ function show(...nodes) {
 }
 const next = () => { shareSeen = false; photos = []; back(); };
 function back() { onRefresh = null; sheet.close(); hint(); }
-function hint() { $('hint').textContent = shareSeen ? '限動已看過，現在拍粉絲的個人檔案頁' : '拍下粉絲手機的整個限動畫面'; }
+function hint() { const act = $('live').hidden ? '拍' : '掃描'; $('hint').textContent = shareSeen ? `限動已看過，現在${act}粉絲的個人檔案頁` : `${act}${act === '拍' ? '下' : ''}粉絲手機的整個限動畫面`; }
 sheet.addEventListener('cancel', (e) => e.preventDefault()); // 避免誤觸返回而漏掉登記
 
 const clock = (at) => at.slice(11, 16); // 伺服器傳來的已經是台灣時間
@@ -82,7 +82,7 @@ async function start() {
   $('switch').hidden = list.length < 2;
   const chosen = list.length === 1 ? list[0] : list.find((c) => c.id === campaign);
   if (chosen) return enter(chosen.id);
-  $('start-text').textContent = data.error ? '連線中斷，請再試一次。' : list.length ? '選擇現在的活動' : '今天沒有活動。請到控制後台建立活動，並加入今天的日期。';
+  $('start-text').textContent = data.error === 'no_key' ? '請用負責人給的完整網址打開這一頁。' : data.error ? '連線中斷，請再試一次。' : list.length ? '選擇現在的活動' : '今天沒有活動。請到控制後台建立活動，並加入今天的日期。';
   $('choices').replaceChildren(...(list.length ? list.map((c) => button(c.name, () => enter(c.id), 'tonal')) : [button('重新讀取', start)]));
 }
 async function enter(id) {
@@ -184,6 +184,7 @@ function present(r, ctx) {
     ...(r.similar ?? []).map((s) => el('p', { class: 'note' }, '領過的是 ', el('b', { textContent: s.display_handle }), `（${time(s.registered_at)}）`)),
     seen && seen.checks.length > 0 && el('div', { class: 'need' }, seen.checks.map((c) => el('span', { class: `chip${c.found ? ' yes' : ''}` }, icon(c.found ? 'check_circle' : 'help'), `${c.label} ${c.found ? '有' : '沒看到'}`))),
     seen && !seen.met && el('p', { class: 'warn', textContent: `這場活動要有 ${need.join(joiner)}。照片上沒讀到，請再看一次粉絲的畫面。` }),
+    ctx.seen?.glued && ctx.seen.account === r.account && el('p', { class: 'warn', textContent: '帳號最後的數字可能是限動時間（例如「1 小時」的 1），請和照片核對。' }),
     similar && el('label', { class: 'check' }, same, el('span', { textContent: '我比對過，是不同的帳號' })),
     el('label', { class: 'check' }, share, el('span', { textContent: `已確認分享內容正確${need.length ? `，有 ${need.join(` ${joiner} `)}` : ''}` })),
     message, submit,
@@ -293,5 +294,3 @@ function corrections(entry) {
   } }, el('label', { class: 'field' }, '作廢原因（不要寫帳號）', reason), el('button', { class: 'tonal', textContent: '作廢這筆登記' }));
   return el('details', {}, el('summary', { textContent: '按錯了，要更正' }), el('div', { class: 'tools' }, message, ...undo, !undo.length && form));
 }
-
-start();

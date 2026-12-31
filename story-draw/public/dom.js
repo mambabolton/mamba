@@ -21,14 +21,25 @@ function icon(name) {
 }
 /** 活動日期，例如「1月10日 週日」。 */
 const dayText = (date) => new Date(`${date}T00:00:00Z`).toLocaleDateString('zh-TW', { timeZone: 'UTC', month: 'long', day: 'numeric', weekday: 'short' });
+/** 掃描頁放在別的網站時，Google 部署作業的編號寫在網址的 #k= 後面，不寫在程式裡。 */
+const HOSTED = typeof google === 'undefined';
+const deployment = () => {
+  const k = new URLSearchParams(location.hash.slice(1)).get('k') ?? memory.get('k');
+  if (!/^[\w-]{20,200}$/.test(k)) return '';
+  memory.set('k', k);
+  return k;
+};
 /** 呼叫 Apps Script 伺服器。連線失敗或逾時都回傳 network。 */
 const server = (req) => new Promise((done) => {
   const timer = setTimeout(() => done({ error: 'network' }), 60_000);
   const finish = (value) => { clearTimeout(timer); done(value); };
-  google.script.run
-    .withSuccessHandler((text) => finish(JSON.parse(text)))
-    .withFailureHandler(() => finish({ error: 'network' }))
-    .api(req);
+  const ok = (text) => { try { finish(JSON.parse(text)); } catch { finish({ error: 'network' }); } };
+  const fail = () => finish({ error: 'network' });
+  if (!HOSTED) return google.script.run.withSuccessHandler(ok).withFailureHandler(fail).api(req);
+  const k = deployment();
+  if (!k) return finish({ error: 'no_key' });
+  // 用純文字送出，瀏覽器才不會先送 Google 不支援的預先檢查。不帶登入資料，手機登入哪個帳號都一樣。
+  fetch(`https://script.google.com/macros/s/${k}/exec`, { method: 'POST', body: JSON.stringify(req), credentials: 'omit', referrerPolicy: 'no-referrer' }).then((r) => r.text()).then(ok, fail);
 });
 /** 有些瀏覽器會擋內嵌網頁的儲存空間；擋住時只是重新整理後要再選一次活動、再輸入一次密碼。 */
 const memory = {

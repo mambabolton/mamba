@@ -43,6 +43,13 @@ form{display:grid;gap:16px}
 #upload{padding-top:12px;text-align:center;font-size:14px;color:var(--dim)}
 .photo{display:block;width:100%;min-height:0;padding:0;border-radius:16px;overflow:hidden;background:var(--field)}
 .photo img{display:block;width:100%;max-height:34dvh;object-fit:contain}.photo.big{border-radius:16px}.photo.big img{max-height:none}
+/* 即時掃描 */
+#camera{position:fixed;inset:0;z-index:5;background:#000;color:#fff;overflow:hidden}
+#video{width:100%;height:100%;object-fit:contain}
+.frame{position:absolute;inset:9% 14% 21%;border:3px solid #fffc;border-radius:32px;pointer-events:none}
+#camera-close{position:absolute;top:calc(12px + env(safe-area-inset-top));left:12px;background:#000a;color:#fff}
+.readout{position:absolute;left:0;right:0;bottom:0;display:grid;gap:10px;justify-items:center;padding:16px 20px calc(24px + env(safe-area-inset-bottom));background:#000c;text-align:center;font-weight:500;font-size:18px}
+#camera-tags{display:flex;flex-wrap:wrap;gap:8px;justify-content:center}#camera-text{overflow-wrap:anywhere}
 .reading{font-weight:500;color:var(--blue)}
 dialog{border:0;padding:0;margin:auto auto 0;width:100%;max-width:560px;max-height:94dvh;overflow:auto;background:var(--surface);color:var(--text);border-radius:28px 28px 0 0}
 dialog::backdrop{background:#0008}

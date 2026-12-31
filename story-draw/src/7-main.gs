@@ -21,6 +21,13 @@ function api(req) {
   return JSON.stringify(result);
 }
 
+/** 放在其他網站的掃描頁用這個入口，功能和 api 完全相同。 */
+function doPost(e) {
+  let req = null;
+  try { req = JSON.parse(e.postData.contents); } catch (err) { /* 不是 JSON 就當作沒有這個功能 */ }
+  return ContentService.createTextOutput(api(req)).setMimeType(ContentService.MimeType.JSON);
+}
+
 /** 打開試算表時，在上方加入選單。 */
 function onOpen() {
   SpreadsheetApp.getUi().createMenu('限動兌換').addItem('第一次設定', 'setup').addItem('顯示管理密碼', 'showPassword').addItem('修改管理密碼', 'changePassword').addToUi();

@@ -26,7 +26,8 @@
   <div class="home">
     <img src="{{login}}" alt="" width="1200" height="900">
     <h2 id="hint">拍下粉絲手機的整個限動畫面</h2>
-    <label class="button primary big" for="file"><svg class="icon" aria-hidden="true"><use href="#photo_camera"/></svg>拍照</label>
+    <button id="live" class="primary big" hidden><svg class="icon" aria-hidden="true"><use href="#photo_camera"/></svg>開始掃描</button>
+    <label id="shoot" class="button primary big" for="file"><svg class="icon" aria-hidden="true"><use href="#photo_camera"/></svg>拍照</label>
     <input id="file" type="file" accept="image/*" capture="environment">
     <button id="manual" class="tonal"><svg class="icon" aria-hidden="true"><use href="#keyboard"/></svg>FB 或不拍照，直接輸入</button>
   </div>
@@ -36,6 +37,13 @@
     <button class="text open-admin"><svg class="icon" aria-hidden="true"><use href="#tune"/></svg>控制後台</button>
   </nav>
 </main>
+
+<section id="camera" aria-label="即時掃描" hidden>
+  <video id="video" playsinline muted></video>
+  <div class="frame"></div>
+  <button id="camera-close">關閉鏡頭</button>
+  <div class="readout"><div id="camera-tags"></div><p id="camera-text" role="status"></p></div>
+</section>
 
 <main id="admin" hidden></main>
 
