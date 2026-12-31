@@ -7,7 +7,7 @@ CREATE TABLE campaigns (
   starts_at    TEXT NOT NULL,
   ends_at      TEXT NOT NULL,
   allow_ig     INTEGER NOT NULL DEFAULT 1 CHECK (allow_ig IN (0, 1)),
-  allow_fb     INTEGER NOT NULL DEFAULT 0 CHECK (allow_fb IN (0, 1)),
+  allow_fb     INTEGER NOT NULL DEFAULT 1 CHECK (allow_fb IN (0, 1)),
   purge_after  TEXT NOT NULL,            -- 此時間後清除帳號名稱
   purged_at    TEXT,
   CHECK (ends_at > starts_at),
