@@ -34,9 +34,10 @@ function campaign(rules = {}, gifts = [['海報'], ['貼紙']]) {
 }
 
 test('網頁只叫得到固定的幾個函式，而且都不會洩漏密碼', () => {
-  assert.deepEqual(g.publicFunctions, ['api', 'daily', 'doGet', 'onOpen', 'setup', 'showPassword', 'sync']);
+  assert.deepEqual(g.publicFunctions, ['api', 'changePassword', 'daily', 'doGet', 'onOpen', 'setup', 'showPassword', 'sync']);
   assert.throws(() => g.env.setup(), /網頁裡沒有/);
   assert.throws(() => g.env.showPassword(), /網頁裡沒有/);
+  assert.throws(() => g.env.changePassword(), /網頁裡沒有/);
   assert.equal(g.env.daily(), undefined);
   assert.equal(g.env.sync(), undefined);
   assert.match(g.alerts[0], new RegExp(g.adminKey));
@@ -254,6 +255,20 @@ test('到期後清除帳號與照片，只留統計；鎖都有放開', () => {
   assert.equal(c.view().redeemed[0].n, 1);
   assert.equal(c.call('me', {}).error, 'bad_campaign');
   assert.equal(g.locked, false);
+});
+
+test('可以自己設定管理密碼，太簡單的不接受，舊密碼立刻失效', () => {
+  const x = google({ now: () => DAY1 });
+  const login = (code) => x.api({ route: 'admin', code, method: 'GET', path: 'campaigns' }).error;
+  for (const bad of [null, '', 'abc123', '12345678', 'password', 'abcd 1234', '密碼密碼密碼12ab']) {
+    x.changePassword(bad);
+    assert.equal(login(x.adminKey), undefined, `沒有改成 ${bad}`);
+  }
+  x.changePassword(' Example2027 ');
+  assert.equal(login(x.adminKey), 'bad_code');
+  assert.equal(login('example2027'), undefined);
+  x.setup();
+  assert.equal(login('Example2027'), undefined, '重新設定不會換掉密碼');
 });
 
 test('帳號網址：同一個帳號得到相同代碼，認不出來就拒絕', () => {

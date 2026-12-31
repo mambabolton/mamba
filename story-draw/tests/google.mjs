@@ -74,11 +74,12 @@ export function google({ now = () => new Date(), ocrText = () => '', before: bef
   const triggers = [];
   const temp = new Set();
   let uiOpen = true;
+  let typed = null;
   const chain = (name) => new Proxy({}, { get: (_, k) => (k === 'create' ? () => triggers.push({ getHandlerFunction: () => name }) : () => chain(name)) });
   class FakeDate extends Date { constructor(...a) { if (a.length) super(...a); else super(+now()); } }
   const env = {
     console: { error() {} }, Date: FakeDate,
-    SpreadsheetApp: { openById: (id) => books.get(id), create: (n) => makeBook(randomUUID(), n), getActiveSpreadsheet: () => book, flush() {}, getUi: () => { if (!uiOpen) throw new Error('網頁裡沒有試算表介面'); return { ButtonSet: {}, alert: (...a) => alerts.push(a.join('\n')) }; } },
+    SpreadsheetApp: { openById: (id) => books.get(id), create: (n) => makeBook(randomUUID(), n), getActiveSpreadsheet: () => book, flush() {}, getUi: () => { if (!uiOpen) throw new Error('網頁裡沒有試算表介面'); return { ButtonSet: {}, Button: { OK: 'OK' }, prompt: () => ({ getSelectedButton: () => (typed === null ? 'CANCEL' : 'OK'), getResponseText: () => typed }), alert: (...a) => alerts.push(a.join('\n')) }; } },
     PropertiesService: { getScriptProperties: () => ({ getProperty: (k) => props.get(k) ?? null, setProperty: (k, v) => props.set(k, v), deleteProperty: (k) => props.delete(k), getProperties: () => Object.fromEntries(props) }) },
     LockService: { getScriptLock: () => ({ tryLock: () => { if (locked) throw new Error('重複取得鎖'); locked = true; return true; }, releaseLock: () => { locked = false; } }) },
     Utilities: {
@@ -104,6 +105,7 @@ export function google({ now = () => new Date(), ocrText = () => '', before: bef
   setup();
   return {
     env: context, publicFunctions, props, folders, books, triggers, alerts, temp, setup,
+    changePassword(text) { typed = text; uiOpen = true; context.changePassword(); uiOpen = false; },
     adminKey: props.get('ADMIN_KEY'),
     api: (req) => JSON.parse(context.api(JSON.parse(JSON.stringify(req)))),
     table: book.table,

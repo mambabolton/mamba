@@ -52,9 +52,10 @@ function campaignView_(c) {
   });
 }
 
+const goodKey_ = (key) => /^[!-~]{8,64}$/.test(key) && /[a-z]/i.test(key) && /\d/.test(key);
 function adminApi_(req) {
   const key = PropertiesService.getScriptProperties().getProperty('ADMIN_KEY') || '';
-  if (key.length < 16 || hash_(req.code || '') !== hash_(key)) return { error: 'bad_code' };
+  if (key.length < 8 || hash_(req.code || '') !== hash_(key)) return { error: 'bad_code' };
   try {
     return req.method === 'GET' || req.path === 'stats' ? adminRoute_(req) : locked_(() => adminRoute_(req));
   } catch (e) {

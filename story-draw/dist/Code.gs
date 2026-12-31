@@ -1,4 +1,4 @@
-// 由 npm run build 產生，請改 src/ 裡的檔案。版本 1.1.0
+// 由 npm run build 產生，請改 src/ 裡的檔案。版本 1.1.1
 
 // 把試算表的每個分頁當成一張資料表。欄位標題用中文，方便直接打開看。
 // 名稱結尾是底線的函式，網頁無法直接呼叫；沒有底線的函式任何人都叫得到，只能有 7-main.gs 裡那幾個。
@@ -537,9 +537,10 @@ function campaignView_(c) {
   });
 }
 
+const goodKey_ = (key) => /^[!-~]{8,64}$/.test(key) && /[a-z]/i.test(key) && /\d/.test(key);
 function adminApi_(req) {
   const key = PropertiesService.getScriptProperties().getProperty('ADMIN_KEY') || '';
-  if (key.length < 16 || hash_(req.code || '') !== hash_(key)) return { error: 'bad_code' };
+  if (key.length < 8 || hash_(req.code || '') !== hash_(key)) return { error: 'bad_code' };
   try {
     return req.method === 'GET' || req.path === 'stats' ? adminRoute_(req) : locked_(() => adminRoute_(req));
   } catch (e) {
@@ -616,7 +617,7 @@ function adminRoute_(req) {
 
 // 對外入口。這個檔案裡的函式沒有底線，任何打開網頁的人都能呼叫，所以不可回傳密碼或名單。
 
-const VERSION_ = '1.1.0';
+const VERSION_ = '1.1.1';
 
 /** 網頁。現場畫面與控制後台是同一頁，用按鈕切換。 */
 function doGet() {
@@ -639,7 +640,7 @@ function api(req) {
 
 /** 打開試算表時，在上方加入選單。 */
 function onOpen() {
-  SpreadsheetApp.getUi().createMenu('限動兌換').addItem('第一次設定', 'setup').addItem('顯示管理密碼', 'showPassword').addToUi();
+  SpreadsheetApp.getUi().createMenu('限動兌換').addItem('第一次設定', 'setup').addItem('顯示管理密碼', 'showPassword').addItem('修改管理密碼', 'changePassword').addToUi();
 }
 
 /** 建立分頁、活動資料夾、管理密碼與自動排程。重複執行不會清掉資料，也不會換密碼。 */
@@ -688,6 +689,17 @@ function rearrange_(sheet, titles) {
 function showPassword() {
   const ui = SpreadsheetApp.getUi();
   ui.alert('管理密碼', PropertiesService.getScriptProperties().getProperty('ADMIN_KEY') || '請先執行「第一次設定」。', ui.ButtonSet.OK);
+}
+
+/** 自己設定管理密碼。英文大小寫視為相同，手機輸入時比較不會出錯。 */
+function changePassword() {
+  const ui = SpreadsheetApp.getUi();
+  const answer = ui.prompt('修改管理密碼', '輸入新密碼：8 到 64 個字，要同時有英文和數字，不要有空格。', ui.ButtonSet.OK_CANCEL);
+  if (answer.getSelectedButton() !== ui.Button.OK) return;
+  const key = answer.getResponseText().trim();
+  if (!goodKey_(key)) return ui.alert('密碼沒有修改', '新密碼要 8 到 64 個字，同時有英文和數字，不要有空格。請再試一次。', ui.ButtonSet.OK);
+  PropertiesService.getScriptProperties().setProperty('ADMIN_KEY', key);
+  ui.alert('密碼已修改', '舊密碼已失效，之前登入過控制後台的手機要重新輸入。', ui.ButtonSet.OK);
 }
 
 /** 每天午夜後自動執行：更新活動試算表，並清除到期活動的帳號與照片。重複執行結果相同。 */
