@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { build } from '../scripts/build.mjs';
 import { google } from './google.mjs';
 
 const DAY1 = new Date('2027-01-10T04:00:00Z');
@@ -237,4 +238,10 @@ test('帳號網址：同一個帳號得到相同代碼，認不出來就拒絕',
   for (const u of ['https://instagram.com.evil.example/some.fan', 'https://instagram.com@evil.example/some.fan', 'https://example.com/some.fan']) assert.equal(url(u), 'unsupported_site');
   assert.equal(url('https://instagram.com/%E0%A4%A'), 'not_a_url');
   assert.equal(key(g.env.fromHandle_('ig', '王小明')), 'not_an_account');
+});
+
+test('伺服器程式不使用 Apps Script 編輯器不接受的新語法', () => {
+  const code = build()['Code.gs'];
+  assert.doesNotMatch(code, /\b\d+_\d/, '數字中的底線');
+  assert.doesNotMatch(code, /\?\?|\?\.[a-zA-Z_[(]|catch \{|\.replaceAll\(|\.at\(|static |#\w+ = /);
 });

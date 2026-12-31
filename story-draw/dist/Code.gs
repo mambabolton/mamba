@@ -1,4 +1,4 @@
-// 由 npm run build 產生，請改 src/ 裡的檔案。版本 1.0.0
+// 由 npm run build 產生，請改 src/ 裡的檔案。版本 1.0.1
 
 // 把試算表的每個分頁當成一張資料表。欄位標題用中文，方便直接打開看。
 // 名稱結尾是底線的函式，網頁無法直接呼叫；沒有底線的函式任何人都叫得到，只能有 main.gs 裡那幾個。
@@ -117,7 +117,7 @@ function igAccount_(name) {
 function fbAccount_(name) {
   if (/^\d{5,20}$/.test(name)) return { ok: true, platform: 'fb', accountKey: `id:${name}`, displayHandle: name };
   // FB 自訂名稱不分大小寫，也忽略句點。
-  const key = name.toLowerCase().replaceAll('.', '');
+  const key = name.toLowerCase().replace(/\./g, '');
   if (FB_RESERVED_.has(name.toLowerCase()) || !/^[a-z0-9]{5,50}$/.test(key)) return fail_('not_an_account');
   return { ok: true, platform: 'fb', accountKey: `u:${key}`, displayHandle: name };
 }
@@ -143,7 +143,7 @@ function fromUrl_(text) {
       const id = (/(?:^|&)id=(\d+)(?:&|$)/.exec(match[3] || '') || [])[1] || '';
       return /^\d+$/.test(id) ? fbAccount_(id) : fail_('not_an_account');
     }
-    if (parts[0] === 'people' && /^\d+$/.test(parts[2] ?? '')) return fbAccount_(parts[2]);
+    if (parts[0] === 'people' && /^\d+$/.test(parts[2] || '')) return fbAccount_(parts[2]);
     if (parts[0] === 'share') return fail_('opaque_share_link');
     return parts.length === 1 ? fbAccount_(parts[0]) : fail_('not_an_account');
   }
@@ -163,13 +163,13 @@ function lookalikeKey_(accountKey) {
   return accountKey
     .toLowerCase()
     .replace(/[._]/g, '')
-    .replaceAll('rn', 'm')
-    .replaceAll('vv', 'w')
+    .replace(/rn/g, 'm')
+    .replace(/vv/g, 'w')
     .replace(/[1i|]/g, 'l')
-    .replaceAll('0', 'o')
-    .replaceAll('5', 's')
-    .replaceAll('8', 'b')
-    .replaceAll('2', 'z') || accountKey;
+    .replace(/0/g, 'o')
+    .replace(/5/g, 's')
+    .replace(/8/g, 'b')
+    .replace(/2/g, 'z') || accountKey;
 }
 
 // 現場手機使用的功能。
@@ -419,7 +419,7 @@ function dateRange_(from, to = from) {
   const valid = (d) => /^\d{4}-\d\d-\d\d$/.test(d || '') && !isNaN(Date.parse(d)) && new Date(Date.parse(d)).toISOString().slice(0, 10) === d;
   if (!valid(from) || !valid(to) || to < from) invalid_('bad_date');
   const dates = [];
-  for (let t = Date.parse(from); t <= Date.parse(to); t += 86_400_000) dates.push(new Date(t).toISOString().slice(0, 10));
+  for (let t = Date.parse(from); t <= Date.parse(to); t += 86400000) dates.push(new Date(t).toISOString().slice(0, 10));
   return dates.length <= 60 ? dates : invalid_('too_many_days');
 }
 
@@ -559,7 +559,7 @@ function adminRoute_(req) {
 
 // 對外入口。這個檔案裡的函式沒有底線，任何打開網頁的人都能呼叫，所以不可回傳密碼或名單。
 
-const VERSION_ = '1.0.0';
+const VERSION_ = '1.0.1';
 
 /** 網頁：網址加上 ?page=admin 是管理頁，其他都是現場頁。 */
 function doGet(e) {

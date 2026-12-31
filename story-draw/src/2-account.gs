@@ -16,7 +16,7 @@ function igAccount_(name) {
 function fbAccount_(name) {
   if (/^\d{5,20}$/.test(name)) return { ok: true, platform: 'fb', accountKey: `id:${name}`, displayHandle: name };
   // FB 自訂名稱不分大小寫，也忽略句點。
-  const key = name.toLowerCase().replaceAll('.', '');
+  const key = name.toLowerCase().replace(/\./g, '');
   if (FB_RESERVED_.has(name.toLowerCase()) || !/^[a-z0-9]{5,50}$/.test(key)) return fail_('not_an_account');
   return { ok: true, platform: 'fb', accountKey: `u:${key}`, displayHandle: name };
 }
@@ -42,7 +42,7 @@ function fromUrl_(text) {
       const id = (/(?:^|&)id=(\d+)(?:&|$)/.exec(match[3] || '') || [])[1] || '';
       return /^\d+$/.test(id) ? fbAccount_(id) : fail_('not_an_account');
     }
-    if (parts[0] === 'people' && /^\d+$/.test(parts[2] ?? '')) return fbAccount_(parts[2]);
+    if (parts[0] === 'people' && /^\d+$/.test(parts[2] || '')) return fbAccount_(parts[2]);
     if (parts[0] === 'share') return fail_('opaque_share_link');
     return parts.length === 1 ? fbAccount_(parts[0]) : fail_('not_an_account');
   }
@@ -62,11 +62,11 @@ function lookalikeKey_(accountKey) {
   return accountKey
     .toLowerCase()
     .replace(/[._]/g, '')
-    .replaceAll('rn', 'm')
-    .replaceAll('vv', 'w')
+    .replace(/rn/g, 'm')
+    .replace(/vv/g, 'w')
     .replace(/[1i|]/g, 'l')
-    .replaceAll('0', 'o')
-    .replaceAll('5', 's')
-    .replaceAll('8', 'b')
-    .replaceAll('2', 'z') || accountKey;
+    .replace(/0/g, 'o')
+    .replace(/5/g, 's')
+    .replace(/8/g, 'b')
+    .replace(/2/g, 'z') || accountKey;
 }

@@ -10,7 +10,7 @@ function dateRange_(from, to = from) {
   const valid = (d) => /^\d{4}-\d\d-\d\d$/.test(d || '') && !isNaN(Date.parse(d)) && new Date(Date.parse(d)).toISOString().slice(0, 10) === d;
   if (!valid(from) || !valid(to) || to < from) invalid_('bad_date');
   const dates = [];
-  for (let t = Date.parse(from); t <= Date.parse(to); t += 86_400_000) dates.push(new Date(t).toISOString().slice(0, 10));
+  for (let t = Date.parse(from); t <= Date.parse(to); t += 86400000) dates.push(new Date(t).toISOString().slice(0, 10));
   return dates.length <= 60 ? dates : invalid_('too_many_days');
 }
 
