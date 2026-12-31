@@ -2,7 +2,7 @@
 name: story-draw 掃描頁
 on:
   push:
-    branches: [main, claude/project-thread-a2vonl]
+    branches: [main]
     paths: ['story-draw/**', '.github/workflows/story-draw-site.yml']
   workflow_dispatch:
 permissions:
