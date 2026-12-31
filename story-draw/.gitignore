@@ -6,5 +6,4 @@ node_modules/
 *.db
 # 參加者名單、匯出檔與現場照片一律不進 Git
 exports/
-campaigns/
 private/
