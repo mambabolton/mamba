@@ -1,11 +1,8 @@
-import { dayText, el, icon } from '/dom.js';
-
 const $ = (id) => document.getElementById(id);
 const sheet = $('sheet');
-let code = sessionStorage.getItem('code') ?? '';
+let code = memory.get('code');
 let info = null;
-let stream = null;
-let busy = false;
+let photos = []; // 這位粉絲的照片，登記成功後存進雲端硬碟
 let onRefresh = null; // 選禮品的畫面開著時，用來更新剩餘份數
 const LOW = 5; // 剩 5 份以下提醒，剩 2 份以下加強提醒
 const VERY_LOW = 2;
@@ -14,7 +11,7 @@ let shareSeen = false; // 粉絲已出示限動，第二張只補拍帳號時沿
 const MESSAGES = {
   bad_code: '代碼不正確或已停用。',
   network: '連線中斷，請勿放行。恢復連線後再試一次。',
-  recognize_failed: '辨識服務暫時沒有回應，請再拍一次。',
+  busy: '同時有人在操作，請再按一次。',
   already_redeemed: '這個禮品剛才已經換過了。',
   entry_closed: '這個帳號的兌換已經結束。',
   unknown_gift: '這個禮品今天不能兌換。',
@@ -29,20 +26,10 @@ const MESSAGES = {
 };
 const say = (key) => MESSAGES[key] ?? '發生問題，請再試一次。';
 
-async function api(path, { body, type = 'application/json' } = {}) {
-  let res;
-  try {
-    res = await fetch(path, {
-      method: body === undefined ? 'GET' : 'POST',
-      headers: { authorization: `Bearer ${code}`, ...(body === undefined ? {} : { 'content-type': type }) },
-      body: body === undefined || body instanceof Blob ? body : JSON.stringify(body),
-      signal: AbortSignal.timeout(45_000),
-    });
-  } catch {
-    return { error: 'network' };
-  }
-  const data = await res.json().catch(() => ({ error: 'unknown' }));
-  if (res.status === 401) logout(say('bad_code'));
+async function api(route, body = {}) {
+  const data = await server({ ...body, route, code });
+  if (data.error === 'bad_code') logout(say('bad_code'));
+  if (data.me) apply(data.me);
   return data;
 }
 
@@ -56,18 +43,15 @@ function show(...nodes) {
   if (!sheet.open) sheet.showModal();
   sheet.scrollTop = 0;
 }
-const next = () => { shareSeen = false; back(); };
-function back() { onRefresh = null; sheet.close(); hint(); refresh(); }
-function hint() { $('hint').textContent = shareSeen ? '限動已看過，現在拍粉絲的個人檔案頁' : '把粉絲的整個手機畫面放進框內'; }
+const next = () => { shareSeen = false; photos = []; back(); };
+function back() { onRefresh = null; sheet.close(); hint(); }
+function hint() { $('hint').textContent = shareSeen ? '限動已看過，現在拍粉絲的個人檔案頁' : '拍下粉絲手機的整個限動畫面'; }
 sheet.addEventListener('cancel', (e) => e.preventDefault()); // 避免誤觸返回而漏掉登記
 
-const TW = { timeZone: 'Asia/Taipei', hour: '2-digit', minute: '2-digit', hour12: false };
-const clock = (iso) => new Date(iso).toLocaleTimeString('zh-TW', TW);
-const time = (iso) => new Date(iso).toLocaleString('zh-TW', { ...TW, month: 'numeric', day: 'numeric' });
+const clock = (at) => at.slice(11, 16); // 伺服器傳來的已經是台灣時間
+const time = (at) => `${Number(at.slice(5, 7))}/${Number(at.slice(8, 10))} ${clock(at)}`;
 
-async function refresh() {
-  const data = await api('/api/me');
-  if (data.error) return data;
+function apply(data) {
   info = data;
   $('campaign').textContent = data.campaign;
   $('counter').textContent = `${data.day ? dayText(data.day) : '今天不是活動日'}，${data.counter}`;
@@ -76,29 +60,14 @@ async function refresh() {
   $('low').hidden = !low.length;
   $('low').textContent = low.map((g) => `${g.name}${g.remaining ? `剩 ${g.remaining} 份` : '已換完'}`).join('，');
   onRefresh?.();
-  return data;
 }
 
-// 其他工作人員兌換後，人數與剩餘份數每 15 秒更新一次，選禮品的畫面開著時也會更新。
-setInterval(() => { if (code && !document.hidden && !$('scan').hidden) refresh(); }, 15_000);
-
-async function startCamera() {
-  if (stream?.active) return;
-  try {
-    stream = await navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: 'environment', width: { ideal: 2560 }, height: { ideal: 1440 } } });
-    $('video').srcObject = stream;
-    await $('video').play();
-  } catch {
-    $('hint').textContent = '無法開啟鏡頭。請允許使用相機，或按「選照片」拍照。';
-  }
-}
-document.addEventListener('visibilitychange', () => { if (!document.hidden && !$('scan').hidden) startCamera(); });
+// 其他工作人員兌換後，人數與剩餘份數每 20 秒更新一次，選禮品的畫面開著時也會更新。
+setInterval(() => { if (code && !document.hidden && !$('scan').hidden) api('me'); }, 20_000);
 
 function logout(message = '') {
-  sessionStorage.removeItem('code');
+  memory.set('code', '');
   code = '';
-  stream?.getTracks().forEach((t) => t.stop());
-  stream = null;
   if (sheet.open) sheet.close();
   $('scan').hidden = true;
   $('login').hidden = false;
@@ -106,80 +75,69 @@ function logout(message = '') {
 }
 
 async function enter() {
-  const data = await refresh();
+  const submit = $('login-form').querySelector('button');
+  submit.disabled = true;
+  $('login-error').textContent = '';
+  const data = await api('me');
+  submit.disabled = false;
   if (data.error) { if (data.error !== 'bad_code') $('login-error').textContent = say(data.error); return; }
-  sessionStorage.setItem('code', code);
+  memory.set('code', code);
   $('login').hidden = true;
   $('scan').hidden = false;
   hint();
-  startCamera();
 }
-$('login-form').addEventListener('submit', (e) => { e.preventDefault(); code = $('code').value.trim().toUpperCase(); $('login-error').textContent = ''; enter(); });
+$('login-form').addEventListener('submit', (e) => { e.preventDefault(); code = $('code').value.trim().toUpperCase(); enter(); });
 
-/** 把來源裁切後縮到長邊 1568，手機畫面上的小字仍清楚，上傳也快。 */
-function toCanvas(source, sx, sy, sw, sh) {
-  const scale = Math.min(1, 1568 / Math.max(sw, sh));
-  const canvas = el('canvas', { width: Math.round(sw * scale), height: Math.round(sh * scale) });
-  canvas.getContext('2d').drawImage(source, sx, sy, sw, sh, 0, 0, canvas.width, canvas.height);
+/** 縮到長邊 1568，手機畫面上的小字仍清楚，上傳也快。 */
+function toCanvas(bitmap) {
+  const scale = Math.min(1, 1568 / Math.max(bitmap.width, bitmap.height));
+  const canvas = el('canvas', { width: Math.round(bitmap.width * scale), height: Math.round(bitmap.height * scale) });
+  canvas.getContext('2d').drawImage(bitmap, 0, 0, canvas.width, canvas.height);
   return canvas;
 }
-function captureFrame() {
-  const video = $('video');
-  if (!video.videoWidth) return null;
-  const v = video.getBoundingClientRect();
-  const f = $('frame').getBoundingClientRect();
-  const scale = Math.max(v.width / video.videoWidth, v.height / video.videoHeight);
-  const pad = 14; // 稍微拍大一點，手機放歪也不會切到帳號
-  const left = (video.videoWidth - v.width / scale) / 2 + (f.left - v.left - pad) / scale;
-  const top = (video.videoHeight - v.height / scale) / 2 + (f.top - v.top - pad) / scale;
-  const sx = Math.max(0, left);
-  const sy = Math.max(0, top);
-  return toCanvas(video, sx, sy, Math.min(video.videoWidth - sx, (f.width + pad * 2) / scale), Math.min(video.videoHeight - sy, (f.height + pad * 2) / scale));
-}
-$('shoot').addEventListener('click', () => { const c = captureFrame(); c ? read(c) : startCamera(); });
 $('file').addEventListener('change', async (e) => {
   const file = e.target.files[0];
   e.target.value = '';
   if (!file) return;
   try {
-    const bitmap = await createImageBitmap(file, { imageOrientation: 'from-image' });
-    read(toCanvas(bitmap, 0, 0, bitmap.width, bitmap.height));
+    const url = toCanvas(await createImageBitmap(file, { imageOrientation: 'from-image' })).toDataURL('image/jpeg', 0.85);
+    photos.push(url.slice(url.indexOf(',') + 1));
+    identify('ig', '', photoView(url));
   } catch { show(verdict('plain', '無法讀取這張照片'), button('返回', back)); }
 });
+const retake = () => { photos.pop(); back(); };
+/** 照片，點一下放大核對。 */
+function photoView(url) {
+  const img = el('img', { src: url, alt: '剛拍的畫面' });
+  return el('button', { type: 'button', class: 'photo', title: '點一下放大或縮小', onclick: (e) => e.currentTarget.classList.toggle('big') }, img);
+}
 
-async function read(canvas) {
-  if (busy) return;
-  busy = true;
-  show(verdict('plain', '辨識中', '請保持粉絲的手機畫面開著'));
-  const blob = await new Promise((r) => canvas.toBlob(r, 'image/jpeg', 0.88));
-  const result = await api('/api/recognize', { body: blob, type: 'image/jpeg' });
-  busy = false;
-  if (!code) return;
-  const crop = el('canvas', { class: 'crop', width: canvas.width, height: Math.round(canvas.height * 0.22) });
-  crop.getContext('2d').drawImage(canvas, 0, 0);
-  crop.setAttribute('role', 'img');
-  crop.setAttribute('aria-label', '剛拍的畫面上方');
-  present(result, { crop, method: 'photo' });
+/** 登記後在背景上傳照片，不讓粉絲等。 */
+let uploading = 0;
+async function upload(entryId, list) {
+  const status = $('upload');
+  let failed = 0;
+  uploading += list.length;
+  if (list.length) { status.hidden = false; status.textContent = '照片上傳中，請先不要關閉網頁'; }
+  for (const photo of list) {
+    let res = { error: 'busy' };
+    // 連線中斷時照片可能已經存好，所以只在伺服器忙線時重送，避免重複。
+    for (let i = 0; i < 3 && res.error === 'busy'; i++) res = await server({ route: 'photo', code, id: entryId, photo });
+    if (res.error) failed += 1;
+  }
+  uploading -= list.length;
+  if (failed) { status.hidden = false; status.textContent = `有 ${failed} 張照片沒有存到雲端硬碟，登記仍然有效。`; } else if (!uploading) status.hidden = true;
 }
 
 function present(r, ctx) {
   const { crop } = ctx;
+  const edit = () => identify(r.platform, r.handle, crop, ctx.seen);
   if (r.error) return show(verdict('plain', '還不能確認', say(r.error)), button('返回', back));
-  const isShare = r.share && ['ig_story', 'ig_post'].includes(r.share.screen);
-  if (r.state === 'own_story') {
-    return show(verdict('wait', '這個畫面沒有帳號', '粉絲看自己的限動時，上方只會顯示「你的限時動態」。'), crop,
-      el('p', { class: 'note', textContent: '先確認限動內容正確，再請粉絲打開自己的個人檔案，拍一張有帳號的畫面。' }),
-      button('限動正確，接著拍個人檔案', () => { shareSeen = true; back(); }), button('限動不符合', next, 'quiet'));
-  }
-  if (r.state === 'facebook_manual') return manualForm('fb');
-  if (r.state === 'unreadable' || !r.state) {
-    return show(verdict('plain', '讀不到帳號', say(r.reason) === say() ? '請避開反光，讓畫面上方清楚後再拍一次。' : say(r.reason)), crop, button('再拍一次', back), button('手動輸入', () => manualForm('ig'), 'quiet'));
-  }
   if (r.state === 'campaign_not_open') return show(verdict('plain', '現在不能登記', say(r.state)), button('返回', next));
-  if (['official_account', 'platform_closed'].includes(r.state)) return show(verdict('plain', '不是粉絲的帳號', say(r.state)), crop, button('再拍一次', back));
+  if (['official_account', 'platform_closed'].includes(r.state)) return show(verdict('plain', '不是粉絲的帳號', say(r.state)), crop, button('更正帳號', () => identify('ig', '', crop, ctx.seen)), button('返回', next, 'quiet'));
   if (r.state === 'already_drawn') {
     return show(verdict('stop', '已經領過', `${dayText(r.entry.day)}登記，${clock(r.entry.registered_at)}，${r.entry.counter}`), el('p', { class: 'handle', textContent: r.handle }), crop,
-      ...redeemedList(r.entry), button('下一位', next), button('帳號認錯了，手動更正', () => manualForm(r.platform, r.handle), 'quiet'), corrections(r.entry));
+      ...redeemedList(r.entry), button('下一位', next), button('帳號打錯了，更正', edit, 'quiet'), corrections(r.entry));
   }
   if (r.state === 'registered') {
     const some = r.entry.redeemed.length > 0;
@@ -188,6 +146,7 @@ function present(r, ctx) {
   }
 
   const similar = r.state === 'similar';
+  const seen = ctx.seen?.read && !ctx.seen.ownStory && !shareSeen ? ctx.seen : null; // 補拍個人檔案時，畫面上本來就沒有標註
   const need = info.share.need;
   const joiner = info.share.rule === 'all' ? '和' : '或';
   const share = el('input', { type: 'checkbox', checked: shareSeen });
@@ -196,8 +155,8 @@ function present(r, ctx) {
   const message = el('p', { class: 'error', role: 'alert' });
   const submit = button('確認登記，選擇禮品', async () => {
     submit.disabled = true;
-    const res = await api('/api/entries', { body: { platform: r.platform, account: r.account_input ?? r.account, method: ctx.method, request_id: requestId, share_checked: share.checked, similar_checked: same.checked } });
-    if (res.entry && !res.error) return coupon(res.entry);
+    const res = await api('register', { platform: r.platform, account: r.account_input ?? r.account, method: photos.length ? 'photo' : 'manual', request_id: requestId, share_checked: share.checked, similar_checked: same.checked });
+    if (res.entry && !res.error) { upload(res.entry.id, photos.splice(0)); return coupon(res.entry); }
     if (res.state) return present({ ...res, error: undefined }, ctx);
     message.textContent = say(res.error);
     submit.disabled = false; // 用同一個 request_id 重送，不會重複登記
@@ -209,18 +168,18 @@ function present(r, ctx) {
   show(
     similar ? verdict('wait', '有很像的帳號領過', '逐字比對，可能是同一個人。') : verdict('go', '可以領', '先核對帳號，再登記。'),
     el('p', { class: 'handle', textContent: r.handle }), crop,
-    r.confident === false && el('p', { class: 'warn', textContent: '有字元不夠清楚，請逐字比對 l、1、0、o、句點和底線。' }),
     ...(r.similar ?? []).map((s) => el('p', { class: 'note' }, '領過的是 ', el('b', { textContent: s.display_handle }), `（${time(s.registered_at)}，${s.counter}）`)),
-    isShare && r.share.checks.length > 0 && el('div', { class: 'need' }, r.share.checks.map((c) => el('span', { class: `chip${c.found ? ' yes' : ''}` }, icon(c.found ? 'check_circle' : 'help'), `${c.label} ${c.found ? '有' : '沒看到'}`))),
-    isShare && !r.share.met && el('p', { class: 'warn', textContent: `這場活動要有 ${need.join(joiner)}，請再確認內容。` }),
+    seen && seen.checks.length > 0 && el('div', { class: 'need' }, seen.checks.map((c) => el('span', { class: `chip${c.found ? ' yes' : ''}` }, icon(c.found ? 'check_circle' : 'help'), `${c.label} ${c.found ? '有' : '沒看到'}`))),
+    seen && !seen.met && el('p', { class: 'warn', textContent: `這場活動要有 ${need.join(joiner)}。照片上沒讀到，請再看一次粉絲的畫面。` }),
     similar && el('label', { class: 'check' }, same, el('span', { textContent: '我比對過，是不同的帳號' })),
-    el('label', { class: 'check' }, share, el('span', { textContent: `已確認分享內容正確${need.length ? `，有 ${need.join(` ${joiner} `)}` : ''}${isShare && r.share.posted ? `（發布時間：${r.share.posted}）` : ''}` })),
+    el('label', { class: 'check' }, share, el('span', { textContent: `已確認分享內容正確${need.length ? `，有 ${need.join(` ${joiner} `)}` : ''}` })),
     message, submit,
-    button('帳號不對，手動更正', () => manualForm(r.platform, r.handle), 'quiet'), button('重拍', back, 'quiet'),
+    button('帳號不對，更正', edit, 'quiet'), button('取消', next, 'quiet'),
   );
 }
 
-function manualForm(platform, value = '') {
+/** 輸入帳號。有照片時同時請 Google 讀字，讀到就先填好，由工作人員核對。 */
+function identify(platform, value = '', crop = null, seen = null) {
   const select = el('select', { id: 'm-platform' }, el('option', { value: 'ig', textContent: 'Instagram' }), info.allowFb && el('option', { value: 'fb', textContent: 'Facebook' }));
   select.value = platform;
   const input = el('input', { id: 'm-account', value: value.replace(/^@/, ''), autocapitalize: 'none', autocomplete: 'off', spellcheck: false, required: true });
@@ -228,23 +187,38 @@ function manualForm(platform, value = '') {
   const describe = () => { note.textContent = select.value === 'fb' ? '請粉絲打開自己的 FB 個人檔案，輸入網址上的帳號或數字，不要輸入顯示名稱。' : '照粉絲畫面上的帳號逐字輸入。'; };
   select.addEventListener('change', describe);
   describe();
+  const reading = el('p', { class: 'reading', role: 'status', hidden: true });
   const message = el('p', { class: 'error', role: 'alert' });
+  const submit = el('button', { class: 'primary', textContent: '查詢' });
   const form = el('form', { onsubmit: async (e) => {
     e.preventDefault();
-    const res = await api('/api/check', { body: { platform: select.value, account: input.value } });
+    submit.disabled = true;
+    message.textContent = '';
+    const res = await api('check', { platform: select.value, account: input.value });
+    submit.disabled = false;
+    if (!code || !form.isConnected) return;
     if (res.error || ['unreadable', 'platform_closed', 'official_account'].includes(res.state)) { message.textContent = say(res.error ?? res.reason ?? res.state); return; }
-    present({ ...res, account_input: input.value }, { method: 'manual', crop: null });
-  } }, el('label', { class: 'field' }, '平台', select), el('label', { class: 'field' }, '帳號或個人檔案網址', input), note, message, el('button', { class: 'primary', textContent: '查詢' }));
-  show(el('h2', { textContent: '手動核對' }), form, button('返回', back, 'quiet'));
+    present({ ...res, account_input: input.value }, { crop, seen });
+  } }, el('label', { class: 'field' }, '平台', select), el('label', { class: 'field' }, '帳號或個人檔案網址', input), note, message, submit);
+  show(el('h2', { textContent: crop ? '核對帳號' : '輸入帳號' }), crop, reading, form,
+    crop && !shareSeen && button('畫面沒有帳號，再拍個人檔案', () => { shareSeen = true; back(); }, 'quiet'),
+    crop ? button('重拍', retake, 'quiet') : button('返回', next, 'quiet'));
+  if (!crop || value || seen) return;
+  reading.hidden = false;
+  reading.textContent = '正在讀取照片上的帳號，也可以直接輸入';
+  api('ocr', { photo: photos.at(-1) }).then((r) => {
+    if (!form.isConnected) return;
+    seen = r;
+    reading.textContent = r.ownStory ? '這個畫面只有「你的限時動態」，沒有帳號。請再拍粉絲的個人檔案。' : r.account ? '已填入讀到的帳號，請和照片逐字核對，留意 l、1、0、o、句點和底線。點照片可以放大。' : '照片上讀不到帳號，請直接輸入。';
+    if (r.account && !input.value && select.value === 'ig') input.value = r.account;
+  });
 }
-$('manual').addEventListener('click', () => manualForm(info.allowFb ? 'fb' : 'ig'));
+$('manual').addEventListener('click', () => identify(info.allowFb ? 'fb' : 'ig'));
 
 const redeemedList = (entry) => entry.redeemed.map((g) => el('p', { class: 'used' }, icon('check_circle'), el('span', {}, el('b', { textContent: g.name }), `已兌換，${time(g.redeemed_at)}，${g.counter}`)));
 
 /** 兌換券：點禮品、再按一次確認，就標記為已兌換。 */
-async function coupon(entry, notice = '') {
-  await refresh(); // 先取得最新的剩餘份數；取不到也沒關係，最後由資料庫把關
-  if (!code) return;
+function coupon(entry, notice = '') {
   const used = new Set(entry.redeemed.map((g) => g.gift_id));
   const handle = el('p', { class: 'handle', textContent: entry.display_handle });
   if (entry.status === 'completed') {
@@ -270,7 +244,7 @@ async function coupon(entry, notice = '') {
       if (!tile.classList.contains('armed')) { for (const t of tiles) label(t, t === tile); return; }
       sending = true;
       for (const t of tiles) t.disabled = true;
-      const res = await api(`/api/entries/${entry.id}/redeem`, { body: { gift_id: g.id, request_id: requestId } });
+      const res = await api('redeem', { id: entry.id, gift_id: g.id, request_id: requestId });
       if (res.entry) return coupon(res.entry, res.error ? say(res.error) : '');
       message.textContent = say(res.error);
       sending = false;
@@ -280,7 +254,7 @@ async function coupon(entry, notice = '') {
   });
   const finish = button(entry.redeemed.length ? '不再兌換，結束' : '未中獎／不兌換', async () => {
     finish.disabled = true;
-    const res = await api(`/api/entries/${entry.id}/complete`, { body: {} });
+    const res = await api('complete', { id: entry.id });
     if (res.entry) return coupon(res.entry);
     message.textContent = say(res.error);
     finish.disabled = false;
@@ -295,13 +269,13 @@ async function coupon(entry, notice = '') {
 function corrections(entry) {
   const message = el('p', { class: 'error', role: 'alert' });
   const undo = entry.redeemed.map((g) => button(`復原「${g.name}」`, async () => {
-    const res = await api(`/api/redemptions/${g.id}/undo`, { body: {} });
+    const res = await api('undo', { id: g.id });
     res.entry ? coupon(res.entry) : (message.textContent = say(res.error));
   }, 'tonal'));
   const reason = el('input', { id: 'void-reason', maxLength: 200, required: true });
   const form = el('form', { onsubmit: async (e) => {
     e.preventDefault();
-    const res = await api(`/api/entries/${entry.id}/void`, { body: { reason: reason.value } });
+    const res = await api('void', { id: entry.id, reason: reason.value });
     res.ok ? show(verdict('plain', '已作廢', '這個帳號可以重新登記。'), button('返回', next)) : (message.textContent = say(res.error));
   } }, el('label', { class: 'field' }, '作廢原因（不要寫帳號）', reason), el('button', { class: 'tonal', textContent: '作廢這筆登記' }));
   return el('details', {}, el('summary', { textContent: '按錯了，要更正' }), el('div', { class: 'tools' }, message, ...undo, !undo.length && form));

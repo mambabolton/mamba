@@ -1,20 +1,14 @@
 {
   "name": "story-draw",
-  "version": "0.5.0",
+  "version": "1.0.0",
   "private": true,
   "type": "module",
   "engines": {
     "node": ">=22.13"
   },
   "scripts": {
+    "build": "node scripts/build.mjs",
     "test": "node --test tests/*.test.mjs",
-    "dev": "wrangler dev",
     "e2e": "node tests/e2e/run.mjs"
-  },
-  "dependencies": {
-    "@anthropic-ai/sdk": "^1.25.0"
-  },
-  "devDependencies": {
-    "wrangler": "^4.177.0"
   }
 }

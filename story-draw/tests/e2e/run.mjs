@@ -1,36 +1,40 @@
-// 用假鏡頭走完整個櫃台流程。需要 ffmpeg 與 Playwright；執行：npm run e2e
+// 用模擬的 Google 環境走完整個現場流程。需要 Playwright；執行：npm run e2e
 import assert from 'node:assert/strict';
-import { execFileSync, spawn } from 'node:child_process';
-import { mkdtempSync, readFileSync } from 'node:fs';
+import { mkdtempSync } from 'node:fs';
+import { createServer } from 'node:http';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { fakeCamera } from './scene.mjs';
+import { build } from '../../scripts/build.mjs';
+import { google } from '../google.mjs';
+import { takePhoto } from './scene.mjs';
 
 const { chromium } = createRequire(import.meta.url)('playwright');
-const root = new URL('../..', import.meta.url).pathname;
 const dir = mkdtempSync(join(tmpdir(), 'story-draw-'));
 const PORT = 8799;
 const URL_ = `http://localhost:${PORT}`;
-const local = ['-c', 'tests/e2e/wrangler.jsonc', '--persist-to', join(dir, 'state')];
-const wrangler = join(root, 'node_modules/wrangler/bin/wrangler.js');
-const run = (args) => execFileSync(process.execPath, args, { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'inherit'] });
-
-run([wrangler, 'd1', 'execute', 'story-draw', '--local', ...local, '--file', 'db/schema.sql']);
-
-const ADMIN_KEY = 'e2e-admin-key-123456';
-const server = spawn(process.execPath, [wrangler, 'dev', ...local, '--var', `ADMIN_KEY:${ADMIN_KEY}`, '--port', String(PORT)], { cwd: root, stdio: 'ignore', detached: true });
+let ocr = '';
+const g = google({ ocrText: () => ocr });
+const files = build();
+// 代替 google.script.run，把呼叫轉給模擬環境。
+const STUB = `<script>window.google={script:{run:{withSuccessHandler(ok){return{withFailureHandler(fail){return{api(req){fetch('/run',{method:'POST',body:JSON.stringify(req)}).then(r=>r.text()).then(ok,fail)}}}}}}}}</script>`;
+const server = createServer(async (req, res) => {
+  if (req.url === '/run') {
+    let body = '';
+    for await (const part of req) body += part;
+    return res.end(g.env.api(JSON.parse(body)));
+  }
+  res.setHeader('content-type', 'text/html; charset=utf-8');
+  res.end(files[req.url.includes('page=admin') ? 'admin.html' : 'index.html'].replace('<head>', `<head>${STUB}`));
+}).listen(PORT);
+const ADMIN_KEY = g.adminKey;
 let browser;
 try {
   browser = await chromium.launch();
-  await fakeCamera(browser, dir);
-  await browser.close();
-  browser = await chromium.launch({ args: ['--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream', `--use-file-for-fake-video-capture=${dir}/cam.y4m`] });
-  for (let i = 0; i < 60 && !(await fetch(`${URL_}/api/version`).catch(() => null))?.ok; i++) await new Promise((r) => setTimeout(r, 250));
-
+  const photo = await takePhoto(browser, dir);
   const errors = [];
   const open = async (code) => {
-    const context = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, reducedMotion: 'reduce', permissions: ['camera'] });
+    const context = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, reducedMotion: 'reduce' });
     const page = await context.newPage();
     page.setDefaultTimeout(10_000);
     page.on('pageerror', (e) => errors.push(e.message));
@@ -38,13 +42,16 @@ try {
     await page.screenshot({ path: join(dir, '0-login.png') });
     await page.fill('#code', code);
     await page.click('text=開始');
-    await page.waitForFunction(() => document.getElementById('video').videoWidth > 0);
+    await page.waitForSelector('#scan:not([hidden])');
     return page;
   };
-  const story = (account, extra = {}) => ({ screen: 'ig_story', account, ownStory: false, confident: true, mentions: ['demo.artist'], hashtags: ['新專輯live'], posted: '3 小時', ...extra });
-  const shoot = async (page, seen, title) => {
-    await fetch(`${URL_}/api/__seen`, { method: 'POST', body: JSON.stringify(seen) });
-    await page.click('#shoot');
+  const TAGS = '\ndemo.artist\n@demo.artist\n#新專輯Live';
+  /** 拍照、等文字辨識填好帳號，再查詢。 */
+  const shoot = async (page, account, title, tags = TAGS) => {
+    ocr = `9:41 5G\n${account} 3 小時${tags}`;
+    await page.setInputFiles('#file', photo);
+    await page.waitForFunction((v) => document.getElementById('m-account')?.value === v, account);
+    await page.click('text=查詢');
     await page.waitForSelector(`#sheet h2:text-is("${title}")`);
   };
   const snap = (page, name) => page.screenshot({ path: join(dir, `${name}.png`) });
@@ -54,7 +61,7 @@ try {
   const m = await (await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2 })).newPage();
   m.setDefaultTimeout(10_000);
   m.on('pageerror', (e) => errors.push(e.message));
-  await m.goto(`${URL_}/admin.html`);
+  await m.goto(`${URL_}/?page=admin`);
   await m.fill('#key', ADMIN_KEY);
   await m.click('text=登入');
   await m.waitForSelector('text=還沒有活動');
@@ -99,7 +106,7 @@ try {
     await m.fill('#panel-staff [name=label]', label);
     await m.click('button:text-is("新增並產生代碼")');
     await m.waitForSelector(`.newcode:has-text("${label}")`);
-    codes[label] = await m.textContent('.newcode b');
+    codes[label] = await m.textContent('.newcode[role=status] b');
   }
   await go('規則');
   assert.equal(await m.inputValue('[name=purge_days]'), '14', '新增其他資料不會清掉尚未儲存的內容');
@@ -108,8 +115,17 @@ try {
   const [a, b] = [await open(codes['A 櫃台']), await open(codes['B 櫃台'])];
   const gift = async (page, name) => { await page.click(`.gift:has-text("${name}")`); await page.click(`.gift.armed:has-text("${name}")`); };
 
-  await snap(a, '1-camera');
-  await shoot(a, story('some.fan_01'), '可以領');
+  await snap(a, '1-home');
+  ocr = '';
+  await a.setInputFiles('#file', photo);
+  await a.waitForSelector('text=照片上讀不到帳號');
+  await a.click('text=重拍');
+  ocr = `some.fan_01 3 小時${TAGS}`;
+  await a.setInputFiles('#file', photo);
+  await a.waitForSelector('text=已填入讀到的帳號');
+  await snap(a, '1b-read');
+  await a.click('text=重拍');
+  await shoot(a, 'some.fan_01', '可以領');
   assert.equal(await a.locator('.chip.yes').count(), 2, '標註和標籤都有');
   await snap(a, '2-available');
   assert(await a.isDisabled(SUBMIT), '沒有勾選限動正確時不能登記');
@@ -125,7 +141,7 @@ try {
   await a.waitForSelector('.used:has-text("簽名海報")');
   await snap(a, '3b-gift-used');
 
-  await shoot(b, story('some.fan_01'), '還有禮品可換');
+  await shoot(b, 'some.fan_01', '還有禮品可換');
   await b.click('text=查看禮品');
   assert.equal(await b.locator('.gift:has-text("簽名海報")').count(), 0, '另一支手機看到海報已兌換');
   await gift(b, '貼紙');
@@ -136,7 +152,7 @@ try {
   assert.equal(await a.locator('.used').count(), 2, '不會換到第三種');
   await a.click('text=下一位');
 
-  await shoot(a, story('late.fan'), '可以領');
+  await shoot(a, 'late.fan', '可以領');
   await a.check('.check input');
   await a.click(SUBMIT);
   await a.waitForSelector('.gift:disabled:has-text("貼紙"):has-text("已換完")');
@@ -145,37 +161,41 @@ try {
   await a.click('text=下一位');
   await a.waitForSelector('#low:has-text("貼紙已換完")');
 
-  await shoot(b, story('some.fan_01'), '已經領過');
+  await shoot(b, 'some.fan_01', '已經領過');
   await snap(b, '4-duplicate');
   await b.click('text=下一位');
-  await shoot(b, story('some.fan_01'), '已經領過');
+  await shoot(b, 'some.fan_01', '已經領過');
   await b.click('text=按錯了，要更正');
   await b.click('text=復原「貼紙」');
   await b.waitForSelector('#sheet h2:text-is("點選禮品")');
   await b.click('text=先到這裡，之後再換');
 
-  await shoot(b, story('no.tag', { hashtags: [] }), '可以領');
+  await shoot(b, 'no.tag', '可以領', '\n@demo.artist');
   await b.waitForSelector('text=#新專輯Live 沒看到');
   await b.waitForSelector('.warn');
-  await b.click('text=重拍');
+  await b.click('text=取消');
 
-  await shoot(b, story('some.fan_0l', { confident: false }), '有很像的帳號領過');
-  await b.click('text=重拍');
-  await shoot(b, story(null, { ownStory: true }), '這個畫面沒有帳號');
-  await b.click('text=限動正確，接著拍個人檔案');
-  await shoot(b, story('new.fan', { screen: 'ig_profile', mentions: [], posted: null }), '可以領');
+  await shoot(b, 'some.fan_0l', '有很像的帳號領過');
+  await b.click('text=取消');
+  ocr = '你的限時動態 3 小時';
+  await b.setInputFiles('#file', photo);
+  await b.waitForSelector('text=這個畫面只有「你的限時動態」');
+  await b.click('text=畫面沒有帳號，再拍個人檔案');
+  await b.waitForSelector('text=現在拍粉絲的個人檔案頁');
+  await shoot(b, 'new.fan', '可以領', '');
   assert(await b.isChecked('.check input'), '補拍個人檔案時沿用已確認的限動');
+  assert.equal(await b.locator('.warn').count(), 0);
   await b.check('.check input');
   await b.click(SUBMIT);
   await b.click('text=未中獎／不兌換');
   await b.waitForSelector('#sheet h2:text-is("兌換完成")');
   await b.click('text=下一位');
 
-  await shoot(b, story('x', { screen: 'facebook' }), '手動核對');
+  await b.click('#manual');
   await b.fill('#m-account', 'https://www.facebook.com/profile.php?id=1000123');
   await b.click('text=查詢');
   await b.waitForSelector('#sheet h2:text-is("可以領")');
-  await b.click('text=重拍');
+  await b.click('text=取消');
 
   await go('統計');
   await m.click('text=更新');
@@ -184,11 +204,16 @@ try {
   await m.screenshot({ path: join(dir, '5-admin.png') });
   await m.setViewportSize({ width: 1100, height: 760 });
   await m.screenshot({ path: join(dir, '6-admin-wide.png') });
-  const [file] = await Promise.all([m.waitForEvent('download'), m.click('text=下載表格')]);
-  assert.match(readFileSync(await file.path(), 'utf8'), /"簽名海報","1","0","1"/);
+  assert.equal(await m.getAttribute('text=打開試算表', 'href'), 'https://docs.google.com/spreadsheets/d/book');
+  assert.ok(g.table('統計').some((r) => r.slice(0, 4).join() === '簽名海報,1,1,0'));
+  const folder = [...g.folders.values()].find((f) => f.name === '新專輯簽唱會');
+  const saved = Object.fromEntries(['some.fan_01', 'late.fan', 'new.fan'].map((n) => [n, folder.files.filter((f) => f.name.includes(n)).length]));
+  assert.deepEqual(saved, { 'some.fan_01': 1, 'late.fan': 1, 'new.fan': 2 }, '重拍的照片不存，補拍個人檔案時兩張都存');
 
   await b.context().setOffline(true);
-  await b.click('#shoot');
+  await b.click('#manual');
+  await b.fill('#m-account', 'off.line');
+  await b.click('text=查詢');
   await b.waitForSelector('text=連線中斷');
   assert.deepEqual(errors, []);
   console.log(`流程測試通過，截圖在 ${dir}`);
@@ -199,5 +224,5 @@ try {
   throw e;
 } finally {
   await browser?.close();
-  process.kill(-server.pid);
+  server.close();
 }

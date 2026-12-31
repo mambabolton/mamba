@@ -1,30 +1,26 @@
-import { dayText, el, icon } from '/dom.js';
-
 const root = document.getElementById('admin');
-let key = sessionStorage.getItem('admin') ?? '';
+let key = memory.get('admin');
 let campaigns = [];
 let today = '';
-let openId = sessionStorage.getItem('campaign');
-let tab = sessionStorage.getItem('tab') || 'stats';
+let links = {};
+let openId = memory.get('campaign');
+let tab = memory.get('tab') || 'stats';
 let creating = false;
 let freshCode = null; // 剛產生的登入代碼，只顯示這一次
 
 const MESSAGES = {
-  bad_code: '管理密碼不正確。', network: '連線中斷，請再試一次。', name_required: '請填寫名稱，最多 60 個字。', bad_number: '數量不正確。',
+  bad_code: '管理密碼不正確。', busy: '同時有人在操作，請再按一次。', network: '連線中斷，請再試一次。', name_required: '請填寫名稱，最多 60 個字。', bad_number: '數量不正確。',
   bad_date: '日期不正確，結束日期不能早於開始日期。', too_many_days: '一次最多新增 60 天。', bad_handle: 'IG 帳號只能有英文、數字、句點和底線。',
   bad_hashtag: '標籤中間不能有空格、# 或 @。', rules_locked: '已經有人登記，不能再改兌換方式和禮品種類數。',
   day_in_use: '這一天已有登記、兌換或專屬禮品，不能刪除。', gift_in_use: '這個禮品已有人兌換，不能刪除，可以改為停止兌換。', not_found: '找不到這筆資料，請重新整理。',
 };
 async function api(path, method = 'GET', body) {
-  let res;
-  try {
-    res = await fetch(`/api/admin/${path}`, { method, headers: { authorization: `Bearer ${key}`, 'content-type': 'application/json' }, body: body && JSON.stringify(body) });
-  } catch { return { error: MESSAGES.network }; }
-  const data = await res.json().catch(() => ({ error: 'unknown' }));
+  const data = await server({ route: 'admin', code: key, path, method, body });
   return data.error ? { error: MESSAGES[data.error] ?? '發生問題，請再試一次。' } : data;
 }
 
 const button = (cls, text, onclick, name) => el('button', { type: 'button', class: cls, onclick }, name && icon(name), text);
+const link = (cls, text, href) => el('a', { class: `button ${cls}`, href, target: '_blank', rel: 'noopener', textContent: text });
 const iconButton = (name, label, onclick) => { const b = el('button', { type: 'button', class: 'square', title: label, onclick }, icon(name)); b.setAttribute('aria-label', label); return b; };
 const field = (label, name, value = '', props = {}) => el('label', { class: 'field' }, label, el('input', { name, value, autocomplete: 'off', ...props }));
 const select = (label, name, value, options) => { const s = el('select', { name }, options.map(([v, t]) => el('option', { value: v, textContent: t }))); s.value = value; return el('label', { class: 'field' }, label, s); };
@@ -90,28 +86,18 @@ const ruleFields = (c = {}) => [
 function report(c) {
   const count = (rows, match) => rows.filter(match).reduce((n, r) => n + r.n, 0);
   const row = (name, rows, onDay, extra = () => true) => [name, ...c.days.map((d) => count(rows, (r) => onDay(r, d) && extra(r))), count(rows, extra)];
-  const byId = (r, d) => r.day_id === d.id;
+  const byDate = (r, d) => r.date === d.date;
   return {
-    head: ['', ...c.days.map((d) => d.date), '整個活動'],
-    gifts: c.gifts.map((g) => row(g.name, c.redeemed, byId, (r) => r.gift_id === g.id)),
-    total: row('兌換總數', c.redeemed, byId),
-    people: row('登記人次', c.entries, byId),
-    blocked: row('擋下重複', c.blocked, (r, d) => r.date === d.date),
+    gifts: c.gifts.map((g) => row(g.name, c.redeemed, byDate, (r) => r.gift_id === g.id)),
+    total: row('兌換總數', c.redeemed, byDate),
+    people: row('登記人次', c.entries, byDate),
+    blocked: row('擋下重複', c.blocked, byDate),
   };
 }
 const stockText = (c, g) => {
   const used = c.redeemed.filter((r) => r.gift_id === g.id).reduce((n, r) => n + r.n, 0);
   return `已換 ${used.toLocaleString()} 份，${used < g.quota ? `還剩 ${(g.quota - used).toLocaleString()} 份` : '已換完'}`;
 };
-function download(c) {
-  const r = report(c);
-  // 開頭是公式符號的名稱加上單引號，避免試算表把它當成公式執行。
-  const cell = (v) => `"${String(v).replace(/^[=+\-@\t]/, "'$&").replaceAll('"', '""')}"`;
-  const csv = `\ufeff${[r.head, ...r.gifts, r.total, r.people, r.blocked].map((x) => x.map(cell).join(',')).join('\r\n')}`;
-  const a = el('a', { href: URL.createObjectURL(new Blob([csv], { type: 'text/csv' })), download: `${c.name}-兌換統計.csv` });
-  a.click();
-  URL.revokeObjectURL(a.href);
-}
 function statsView(c) {
   const r = report(c);
   const status = (d) => (d.date < today ? '已結束' : d.date === today ? '今天，進行中' : '未開始');
@@ -120,7 +106,7 @@ function statsView(c) {
   const ended = c.days.length && c.days.at(-1).date < today;
   return [
     el('div', { class: 'totals' }, [r.total, r.people, r.blocked].map((x) => el('div', {}, x[0], el('b', { textContent: x.at(-1).toLocaleString() })))),
-    el('div', { class: 'card' }, el('div', { class: 'actions' }, el('h2', { class: 'grow', textContent: ended ? '最終統計' : '每日統計' }), button('text', '更新', load, 'refresh'), button('outlined', '下載表格', () => download(c), 'download')),
+    el('div', { class: 'card' }, el('div', { class: 'actions' }, el('h2', { class: 'grow', textContent: ended ? '最終統計' : '每日統計' }), button('text', '更新', async (e) => { e.currentTarget.disabled = true; await api('stats', 'POST'); load(); }, 'refresh'), link('outlined', '打開試算表', links.sheetUrl)),
       c.days.length ? el('div', { class: 'scroll' }, el('table', {}, el('thead', {}, el('tr', {}, el('th', { textContent: '禮品' }), el('th', { textContent: '整個活動' }), c.days.map((d) => el('th', {}, dayText(d.date), el('small', { textContent: status(d) }))))),
         el('tbody', {}, r.gifts.map((x) => tr(x)), tr(r.total, 'sum'), tr(r.people), tr(r.blocked)))) : el('p', { class: 'note', textContent: '先新增活動日期，這裡就會出現統計。' })),
   ];
@@ -134,7 +120,8 @@ const TABS = {
     el('div', { class: 'list' }, c.gifts.map((g) => el('div', { class: 'item gift-row' }, form(`gift-${g.id}`, '儲存', (d) => api(`gifts/${g.id}`, 'PUT', { ...giftData(d), active: !!g.active }), field(g.day_id ? `只有 ${dayText(c.days.find((d) => d.id === g.day_id).date)}` : '每天都能換', 'name', g.name, { required: true, maxLength: 60 }), quotaField(g), g.quota && el('p', { class: 'note', textContent: stockText(c, g) })),
       button('text', g.active ? '停止兌換' : '恢復兌換', () => act(api(`gifts/${g.id}`, 'PUT', { name: g.name, quota: g.quota, active: !g.active }))), iconButton('delete', `刪除 ${g.name}`, () => act(api(`gifts/${g.id}`, 'DELETE')))))),
     form(`new-gift-${c.id}`, '新增禮品', (d) => api(`campaigns/${c.id}/gifts`, 'POST', giftData(d)), el('div', { class: 'grid' }, field('禮品名稱', 'name', '', { required: true, maxLength: 60 }), select('哪一天可以換', 'day_id', '', [['', '每天'], ...c.days.map((d) => [d.id, dayText(d.date)])])), quotaField()))]],
-  staff: ['工作人員', (c) => [el('div', { class: 'card' }, el('h2', { textContent: '工作人員' }), el('p', { class: 'note', textContent: '每個人用自己的代碼登入，權限都相同。' }),
+  staff: ['工作人員', (c) => [el('div', { class: 'card' }, el('h2', { textContent: '工作人員' }), el('p', { class: 'note', textContent: '把網址和代碼給工作人員。每個人用自己的代碼登入，權限都相同。' }),
+    el('p', { class: 'newcode' }, '現場網址', el('b', { class: 'url', textContent: links.staffUrl })),
     freshCode && el('p', { class: 'newcode', role: 'status' }, `${freshCode.label}的登入代碼，只會顯示這一次：`, el('b', { textContent: freshCode.code })),
     el('div', { class: 'list' }, c.staff.map((s) => el('div', { class: 'item' }, el('span', { textContent: s.label }), s.active ? button('text', '停用', () => act(api(`staff/${s.id}/disable`, 'POST', {}))) : el('span', { class: 'note', textContent: '已停用' })))),
     form(`new-staff-${c.id}`, '新增並產生代碼', async (d) => { const res = await api(`campaigns/${c.id}/staff`, 'POST', d); if (res.code) freshCode = { label: d.label, code: res.code }; return res; }, field('名稱，例如 A 櫃台', 'label', '', { required: true, maxLength: 60 })))]],
@@ -147,7 +134,7 @@ function campaignView(c) {
   tabs.setAttribute('role', 'tablist');
   const pick = (id) => {
     tab = id;
-    sessionStorage.setItem('tab', id);
+    memory.set('tab', id);
     root.querySelector('#problem').textContent = '';
     panels.forEach((p) => { p.hidden = p.id !== `panel-${id}`; });
     [...tabs.children].forEach((b) => b.setAttribute('aria-selected', b.dataset.id === id));
@@ -171,10 +158,10 @@ function listView() {
   return [el('header', { class: 'bar' }, el('h1', { textContent: '活動管理' }), campaigns.length > 0 && button('primary', '建立活動', start, 'add')),
     campaigns.length ? el('div', { class: 'campaigns' }, campaigns.map((c) => el('button', { type: 'button', class: 'campaign', onclick: () => { openId = c.id; render(); } }, el('b', { textContent: c.name }), el('span', { class: 'note', textContent: span(c) }),
       el('span', { class: 'note', textContent: `已兌換 ${c.redeemed.reduce((n, r) => n + r.n, 0).toLocaleString()} 份` }), el('span', { class: `chip${state(c) === '進行中' ? ' now' : ''}`, textContent: state(c) }))))
-      : el('div', { class: 'card empty' }, el('img', { src: '/images/empty-campaigns.webp', alt: '' }), el('h2', { textContent: '還沒有活動' }), el('p', { class: 'note', textContent: '先建立活動，再加入日期、禮品和工作人員。' }), button('primary', '建立活動', start, 'add'))];
+      : el('div', { class: 'card empty' }, el('img', { src: '{{empty}}', alt: '' }), el('h2', { textContent: '還沒有活動' }), el('p', { class: 'note', textContent: '先建立活動，再加入日期、禮品和工作人員。' }), button('primary', '建立活動', start, 'add'))];
 }
 function render() {
-  sessionStorage.setItem('campaign', openId ?? '');
+  memory.set('campaign', openId ?? '');
   const c = campaigns.find((x) => x.id === openId);
   root.className = '';
   root.replaceChildren(...(c ? campaignView(c) : listView()));
@@ -187,8 +174,8 @@ function login(message = '') {
 async function load() {
   const data = await api('campaigns');
   if (data.error) return login(data.error);
-  sessionStorage.setItem('admin', key);
-  ({ campaigns, today } = data);
+  memory.set('admin', key);
+  ({ campaigns, today, ...links } = data);
   const y = scrollY;
   const unsaved = [...root.querySelectorAll('form[data-dirty]')].map((f) => [f.id, [...f.elements].map((x) => [x.value, x.checked])]);
   render();
