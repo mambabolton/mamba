@@ -97,4 +97,4 @@ th:first-child{text-align:left;position:sticky;left:0;background:var(--surface);
 thead th{font-weight:500;vertical-align:bottom}thead small{display:block;color:var(--dim);font-weight:400}
 .sum>*{font-weight:700}td:nth-child(2),thead th:nth-child(2){background:var(--bg);font-weight:700}
 .newcode{background:#c4eed0;color:#072711;border-radius:16px;padding:16px 20px}.newcode b{font:600 24px ui-monospace,Menlo,Consolas,monospace;display:block;user-select:all}
-@media (max-width:520px){.gift-row>form{flex-basis:100%}.gift-row{justify-content:space-between}.card{padding:20px 16px}.totals b{font-size:28px}.totals div{padding:12px}}
+@media (max-width:520px){.gift-row>form:first-child{flex-basis:100%}.gift-row{justify-content:space-between}.card{padding:20px 16px}.totals b{font-size:28px}.totals div{padding:12px}}
