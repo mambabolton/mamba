@@ -1,0 +1,10 @@
+node_modules/
+.env*
+.dev.vars
+.wrangler/
+*.sqlite
+*.db
+# 參加者名單、匯出檔與現場照片一律不進 Git
+exports/
+private/
+dist/site/
