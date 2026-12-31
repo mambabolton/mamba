@@ -48,12 +48,12 @@ FB 的弱點：同一帳號可能有「數字」和「自訂名稱」兩種網�
 
 | 資料表 | 用途 | 重點 |
 | --- | --- | --- |
-| `campaigns` | 每場活動 | 兌換方式、每次可換幾種禮品、個資保留天數 |
-| `campaign_days` | 活動的每一天 | 開始與結束時間；不在時間內不能登記或兌換 |
-| `gifts` | 禮品與庫存 | 可限定某一天，剩餘數量不可小於 0 |
-| `staff` | 工作人員代碼 | 一般或主管權限、是否停用 |
+| `campaigns` | 每場活動 | 必須的標註與標籤（擇一或都要）、兌換方式、每次可換幾種禮品、個資保留天數 |
+| `campaign_days` | 活動的每一天 | 只有日期（台灣時間整日）；不是活動日就不能登記或兌換 |
+| `gifts` | 禮品 | 可限定某一天，可停止兌換；不計庫存 |
+| `staff` | 工作人員代碼 | 權限都相同，可單獨停用 |
 | `entries` | 一張兌換券 | **同活動、同期間、同平台、同帳號只能有一張有效** |
-| `redemptions` | 每次點選兌換 | 同一張券，同一種禮品只能換一次；可由主管復原 |
+| `redemptions` | 每次點選兌換 | 同一張券，同一種禮品只能換一次；記錄兌換日，供每日統計；可復原 |
 | `audit_log` | 操作紀錄 | 重複嘗試、復原、作廢，用於處理爭議 |
 
 `lookalike_key` 把易認錯的字元合併（`l`、`1`、`i`；`0`、`o`；句點與底線），相同時要求人工比對。
@@ -67,11 +67,11 @@ FB 的弱點：同一帳號可能有「數字」和「自訂名稱」兩種網�
 | `POST /api/recognize` | 辨識照片並查詢帳號狀態 |
 | `POST /api/check` | 手動輸入時查詢帳號狀態 |
 | `POST /api/entries` | 登記；重複時回傳 409 與先前紀錄 |
-| `POST /api/entries/:id/redeem` | 點選禮品，標記已兌換並扣庫存 |
+| `POST /api/entries/:id/redeem` | 點選禮品，標記已兌換 |
 | `POST /api/entries/:id/complete` | 不再兌換，結束這張券 |
-| `POST /api/redemptions/:id/undo` | 主管復原一次兌換 |
-| `POST /api/entries/:id/void` | 主管作廢登記 |
-| `GET /api/me` | 櫃台、活動、人數、擋下次數、今天的禮品庫存 |
+| `POST /api/redemptions/:id/undo` | 復原一次兌換 |
+| `POST /api/entries/:id/void` | 作廢登記 |
+| `GET /api/me` | 櫃台、活動、分享條件、今日登記與兌換數、今天的禮品 |
 | `/api/admin/…` | 管理頁使用，見 `src/admin.mjs` |
 | `GET /api/version` | 回傳版本與 commit，供 Codex 核對正式環境 |
 

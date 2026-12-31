@@ -1,7 +1,7 @@
 // 用假鏡頭走完整個櫃台流程。需要 ffmpeg 與 Playwright；執行：npm run e2e
 import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
-import { mkdtempSync } from 'node:fs';
+import { mkdtempSync, readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -35,12 +35,13 @@ try {
     page.setDefaultTimeout(10_000);
     page.on('pageerror', (e) => errors.push(e.message));
     await page.goto(URL_);
+    await page.screenshot({ path: join(dir, '0-login.png') });
     await page.fill('#code', code);
     await page.click('text=開始');
     await page.waitForFunction(() => document.getElementById('video').videoWidth > 0);
     return page;
   };
-  const story = (account, extra = {}) => ({ screen: 'ig_story', account, ownStory: false, confident: true, mentions: ['demo.artist'], posted: '3 小時', ...extra });
+  const story = (account, extra = {}) => ({ screen: 'ig_story', account, ownStory: false, confident: true, mentions: ['demo.artist'], hashtags: ['新專輯live'], posted: '3 小時', ...extra });
   const shoot = async (page, seen, title) => {
     await fetch(`${URL_}/api/__seen`, { method: 'POST', body: JSON.stringify(seen) });
     await page.click('#shoot');
@@ -56,52 +57,56 @@ try {
   await m.goto(`${URL_}/admin.html`);
   await m.fill('#key', ADMIN_KEY);
   await m.click('text=登入');
+  await m.waitForSelector('text=還沒有活動');
+  await m.screenshot({ path: join(dir, '8-empty.png') });
+  await m.click('button:has-text("建立活動")');
   await m.fill('[name=name]', '新專輯簽唱會');
   await m.fill('[name=official_ig]', '@demo.artist');
+  await m.fill('[name=hashtag]', '#新專輯Live');
+  await m.check('[name=share_rule][value=all]');
   await m.check('[name=limit_per][value=day]');
   await m.fill('[name=max_gifts]', '2');
+  await m.screenshot({ path: join(dir, '7-admin-rules.png'), fullPage: true });
   await m.click('button:text-is("建立")');
-  await m.waitForSelector('h2:text-is("新專輯簽唱會")');
+  await m.waitForSelector('h1:text-is("新專輯簽唱會")');
+  const go = (name) => m.click(`[role=tab]:text-is("${name}")`);
+  await go('規則');
   await m.fill('[name=purge_days]', '14'); // 尚未儲存，下面新增其他資料後仍要保留
-  const add = async (title, submit, fill) => {
-    const card = m.locator('.card', { hasText: title });
-    const before = await card.locator('.item').count();
-    const form = card.locator('form', { hasText: submit });
-    await fill(form);
-    await form.locator(`button:text-is("${submit}")`).click();
-    await m.waitForFunction(([t, k]) => [...document.querySelectorAll('.card')].find((c) => c.textContent.includes(t))?.querySelectorAll('.item').length > k, [title, before]);
-  };
-  for (const d of [0, 1]) await add('活動日期', '新增一天', async (f) => {
-    await f.locator('[name=date]').fill(taipei(d));
-    await f.locator('[name=start]').fill('00:00');
-    await f.locator('[name=end]').fill('00:00');
-  });
-  for (const [name, total] of [['簽名海報', '1'], ['貼紙', '200'], ['手燈', '30']]) await add('哪一天可換', '新增禮品', async (f) => {
-    await f.locator('[name=name]').fill(name);
-    await f.locator('[name=total]').fill(total);
-  });
+  await go('日期');
+  await m.fill('[name=from]', taipei(0));
+  await m.fill('[name=to]', taipei(1));
+  await m.click('button:text-is("新增日期")');
+  await m.waitForFunction(() => document.querySelectorAll('.day').length === 2);
+  await go('禮品');
+  for (const [i, name] of ['簽名海報', '貼紙', '手燈'].entries()) {
+    await m.fill('#panel-gifts form[id^=new-gift] [name=name]', name);
+    await m.click('button:text-is("新增禮品")');
+    await m.waitForFunction((n) => document.querySelectorAll('.gift-row').length === n, i + 1);
+  }
+  await m.screenshot({ path: join(dir, '9-admin-gifts.png') });
+  await go('工作人員');
   const codes = {};
-  for (const [label, role] of [['A 櫃台', 'staff'], ['B 櫃台', 'staff'], ['主管', 'admin']]) {
-    await add('權限', '新增並產生代碼', async (f) => { await f.locator('[name=label]').fill(label); await f.locator('[name=role]').selectOption(role); });
+  for (const label of ['A 櫃台', 'B 櫃台']) {
+    await m.fill('#panel-staff [name=label]', label);
+    await m.click('button:text-is("新增並產生代碼")');
+    await m.waitForSelector(`.newcode:has-text("${label}")`);
     codes[label] = await m.textContent('.newcode b');
   }
-  assert.equal(await m.locator('.day').count(), 2, '兩天都有建立');
+  await go('規則');
   assert.equal(await m.inputValue('[name=purge_days]'), '14', '新增其他資料不會清掉尚未儲存的內容');
-  assert(await m.isChecked('[name=limit_per][value=day]'), '分日多次兌換有存下來');
-  await m.screenshot({ path: join(dir, '5-admin.png') });
-  await m.setViewportSize({ width: 1100, height: 900 });
-  await m.screenshot({ path: join(dir, '6-admin-wide.png'), fullPage: true });
+  assert(await m.isChecked('[name=limit_per][value=day]') && await m.isChecked('[name=share_rule][value=all]'), '規則有存下來');
 
-  const [a, b, boss] = [await open(codes['A 櫃台']), await open(codes['B 櫃台']), await open(codes['主管'])];
+  const [a, b] = [await open(codes['A 櫃台']), await open(codes['B 櫃台'])];
   const gift = async (page, name) => { await page.click(`.gift:has-text("${name}")`); await page.click(`.gift.armed:has-text("${name}")`); };
 
   await snap(a, '1-camera');
   await shoot(a, story('some.fan_01'), '可以領');
+  assert.equal(await a.locator('.chip.yes').count(), 2, '標註和標籤都有');
   await snap(a, '2-available');
   assert(await a.isDisabled(SUBMIT), '沒有勾選限動正確時不能登記');
   await a.check('.check input');
   await a.click(SUBMIT);
-  await a.waitForSelector('#sheet h2:text-is("點選要兌換的禮品")');
+  await a.waitForSelector('#sheet h2:text-is("點選禮品")');
   await a.click('.gift:has-text("簽名海報")');
   await snap(a, '3-gifts');
   await a.click('.gift.armed');
@@ -122,11 +127,16 @@ try {
   await shoot(b, story('some.fan_01'), '已經領過');
   await snap(b, '4-duplicate');
   await b.click('text=下一位');
-  await shoot(boss, story('some.fan_01'), '已經領過');
-  await boss.click('text=主管更正');
-  await boss.click('text=復原「貼紙」');
-  await boss.waitForSelector('#sheet h2:text-is("點選要兌換的禮品")');
-  await boss.click('text=先到這裡，之後再換');
+  await shoot(b, story('some.fan_01'), '已經領過');
+  await b.click('text=按錯了，要更正');
+  await b.click('text=復原「貼紙」');
+  await b.waitForSelector('#sheet h2:text-is("點選禮品")');
+  await b.click('text=先到這裡，之後再換');
+
+  await shoot(b, story('no.tag', { hashtags: [] }), '可以領');
+  await b.waitForSelector('text=#新專輯Live 沒看到');
+  await b.waitForSelector('.warn');
+  await b.click('text=重拍');
 
   await shoot(b, story('some.fan_0l', { confident: false }), '有很像的帳號領過');
   await b.click('text=重拍');
@@ -136,7 +146,6 @@ try {
   assert(await b.isChecked('.check input'), '補拍個人檔案時沿用已確認的限動');
   await b.check('.check input');
   await b.click(SUBMIT);
-  await b.waitForSelector('.gift:has-text("簽名海報"):disabled');
   await b.click('text=未中獎／不兌換');
   await b.waitForSelector('#sheet h2:text-is("兌換完成")');
   await b.click('text=下一位');
@@ -146,6 +155,16 @@ try {
   await b.click('text=查詢');
   await b.waitForSelector('#sheet h2:text-is("可以領")');
   await b.click('text=重拍');
+
+  await go('統計');
+  await m.click('text=更新');
+  await m.waitForFunction(() => document.querySelector('.totals b')?.textContent === '1');
+  assert.deepEqual(await m.locator('tr.sum td').allTextContents(), ['1', '1', '0'], '整個活動、第一天、第二天');
+  await m.screenshot({ path: join(dir, '5-admin.png') });
+  await m.setViewportSize({ width: 1100, height: 760 });
+  await m.screenshot({ path: join(dir, '6-admin-wide.png') });
+  const [file] = await Promise.all([m.waitForEvent('download'), m.click('text=下載表格')]);
+  assert.match(readFileSync(await file.path(), 'utf8'), /"簽名海報","1","0","1"/);
 
   await b.context().setOffline(true);
   await b.click('#shoot');

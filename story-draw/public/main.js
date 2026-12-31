@@ -1,3 +1,5 @@
+import { dayText, el, icon } from '/dom.js';
+
 const $ = (id) => document.getElementById(id);
 const sheet = $('sheet');
 let code = sessionStorage.getItem('code') ?? '';
@@ -10,12 +12,11 @@ const MESSAGES = {
   bad_code: '代碼不正確或已停用。',
   network: '連線中斷，請勿放行。恢復連線後再試一次。',
   recognize_failed: '辨識服務暫時沒有回應，請再拍一次。',
-  out_of_stock: '這個禮品已經發完，請選擇其他禮品。',
   already_redeemed: '這個禮品剛才已經換過了。',
   entry_closed: '這個帳號的兌換已經結束。',
   unknown_gift: '這個禮品今天不能兌換。',
   undo_first: '請先復原已兌換的禮品，再作廢登記。',
-  campaign_not_open: '現在不在活動時間內。',
+  campaign_not_open: '今天不是活動日。',
   platform_mismatch: '網址和選擇的平台不一致。',
   opaque_share_link: '這種分享連結看不出帳號，請輸入個人檔案網址上的帳號。',
   not_an_account: '看起來不是帳號，請確認後再輸入。',
@@ -41,19 +42,10 @@ async function api(path, { body, type = 'application/json' } = {}) {
   return data;
 }
 
-/** 建立元素；文字一律用 textContent，照片上的內容不會被當成 HTML。 */
-function el(tag, props = {}, ...children) {
-  const node = document.createElement(tag);
-  for (const [k, v] of Object.entries(props)) {
-    if (k.startsWith('on')) node.addEventListener(k.slice(2), v);
-    else if (k === 'class') node.className = v;
-    else node[k] = v;
-  }
-  node.append(...children.filter((c) => c != null && c !== false));
-  return node;
-}
-const verdict = (tone, title, text) => el('div', { class: `verdict ${tone}`, role: 'status' }, el('h2', { textContent: title }), text && el('p', { textContent: text }));
-const button = (textContent, onclick, cls = 'primary') => el('button', { type: 'button', class: cls, textContent, onclick });
+const MARK = { go: 'check_circle', stop: 'block', wait: 'error', plain: 'help' };
+const verdict = (tone, title, text) => el('div', { class: `verdict ${tone}`, role: 'status' }, icon(MARK[tone]), el('div', {}, el('h2', { textContent: title }), text && el('p', { textContent: text })));
+const STYLE = { quiet: 'text', tonal: 'tonal' };
+const button = (textContent, onclick, cls) => el('button', { type: 'button', class: STYLE[cls] ?? 'primary', textContent, onclick });
 function show(...nodes) {
   sheet.replaceChildren(el('div', { class: 'body' }, ...nodes));
   if (!sheet.open) sheet.showModal();
@@ -64,19 +56,21 @@ function back() { sheet.close(); hint(); refresh(); }
 function hint() { $('hint').textContent = shareSeen ? '限動已看過，現在拍粉絲的個人檔案頁' : '把粉絲的整個手機畫面放進框內'; }
 sheet.addEventListener('cancel', (e) => e.preventDefault()); // 避免誤觸返回而漏掉登記
 
-const time = (iso) => new Date(iso).toLocaleString('zh-TW', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' });
+const TW = { timeZone: 'Asia/Taipei', hour: '2-digit', minute: '2-digit', hour12: false };
+const clock = (iso) => new Date(iso).toLocaleTimeString('zh-TW', TW);
+const time = (iso) => new Date(iso).toLocaleString('zh-TW', { ...TW, month: 'numeric', day: 'numeric' });
 
 async function refresh() {
   const data = await api('/api/me');
   if (data.error) return data;
   info = data;
   $('campaign').textContent = data.campaign;
-  $('counter').textContent = `${data.day ?? '今天沒有開放'}｜${data.counter}`;
-  $('stats').textContent = `今日登記 ${data.stats.today}\n擋下重複 ${data.stats.blocked}`;
+  $('counter').textContent = `${data.day ? dayText(data.day) : '今天不是活動日'}，${data.counter}`;
+  $('stats').textContent = `今日登記 ${data.stats.today}\n今日兌換 ${data.stats.redeemed}`;
   return data;
 }
 
-// 其他工作人員兌換後，人數與庫存每 15 秒更新一次。
+// 其他工作人員兌換後，人數每 15 秒更新一次。
 setInterval(() => { if (code && !document.hidden && !$('scan').hidden && !sheet.open) refresh(); }, 15_000);
 
 async function startCamera() {
@@ -175,16 +169,18 @@ function present(r, ctx) {
   if (r.state === 'campaign_not_open') return show(verdict('plain', '現在不能登記', say(r.state)), button('返回', next));
   if (['official_account', 'platform_closed'].includes(r.state)) return show(verdict('plain', '不是粉絲的帳號', say(r.state)), crop, button('再拍一次', back));
   if (r.state === 'already_drawn') {
-    return show(verdict('stop', '已經領過', `${r.entry.day}，${time(r.entry.registered_at)}，${r.entry.counter}`), el('p', { class: 'handle', textContent: r.handle }), crop,
-      ...redeemedList(r.entry), button('下一位', next), button('帳號認錯了，手動更正', () => manualForm(r.platform, r.handle), 'quiet'), ...adminTools(r.entry));
+    return show(verdict('stop', '已經領過', `${dayText(r.entry.day)}登記，${clock(r.entry.registered_at)}，${r.entry.counter}`), el('p', { class: 'handle', textContent: r.handle }), crop,
+      ...redeemedList(r.entry), button('下一位', next), button('帳號認錯了，手動更正', () => manualForm(r.platform, r.handle), 'quiet'), corrections(r.entry));
   }
   if (r.state === 'registered') {
     const some = r.entry.redeemed.length > 0;
-    return show(verdict('wait', some ? '還有禮品可換' : '已登記，還沒領', `${r.entry.day}，${time(r.entry.registered_at)}，${r.entry.counter}。${some ? '' : '確認他還沒領過，再繼續。'}`), el('p', { class: 'handle', textContent: r.handle }), crop,
+    return show(verdict('wait', some ? '還有禮品可換' : '已登記，還沒領', `${dayText(r.entry.day)}登記，${clock(r.entry.registered_at)}，${r.entry.counter}。${some ? '' : '確認他還沒領過，再繼續。'}`), el('p', { class: 'handle', textContent: r.handle }), crop,
       button('查看禮品', () => coupon(r.entry)), button('返回', next, 'quiet'));
   }
 
   const similar = r.state === 'similar';
+  const need = info.share.need;
+  const joiner = info.share.rule === 'all' ? '和' : '或';
   const share = el('input', { type: 'checkbox', checked: shareSeen });
   const same = el('input', { type: 'checkbox' });
   const requestId = crypto.randomUUID();
@@ -206,9 +202,10 @@ function present(r, ctx) {
     el('p', { class: 'handle', textContent: r.handle }), crop,
     r.confident === false && el('p', { class: 'warn', textContent: '有字元不夠清楚，請逐字比對 l、1、0、o、句點和底線。' }),
     ...(r.similar ?? []).map((s) => el('p', { class: 'note' }, '領過的是 ', el('b', { textContent: s.display_handle }), `（${time(s.registered_at)}，${s.counter}）`)),
-    isShare && r.share.mentionsOfficial === false && el('p', { class: 'warn', textContent: `沒有看到標註 @${info.official}，請再確認內容。` }),
-    similar && el('label', { class: 'check' }, same, '我比對過，是不同的帳號'),
-    el('label', { class: 'check' }, share, isShare && r.share.posted ? `限動或貼文正確（發布時間：${r.share.posted}）` : '已確認限動或貼文正確'),
+    isShare && r.share.checks.length > 0 && el('div', { class: 'need' }, r.share.checks.map((c) => el('span', { class: `chip${c.found ? ' yes' : ''}` }, icon(c.found ? 'check_circle' : 'help'), `${c.label} ${c.found ? '有' : '沒看到'}`))),
+    isShare && !r.share.met && el('p', { class: 'warn', textContent: `這場活動要有 ${need.join(joiner)}，請再確認內容。` }),
+    similar && el('label', { class: 'check' }, same, el('span', { textContent: '我比對過，是不同的帳號' })),
+    el('label', { class: 'check' }, share, el('span', { textContent: `已確認分享內容正確${need.length ? `，有 ${need.join(` ${joiner} `)}` : ''}${isShare && r.share.posted ? `（發布時間：${r.share.posted}）` : ''}` })),
     message, submit,
     button('帳號不對，手動更正', () => manualForm(r.platform, r.handle), 'quiet'), button('重拍', back, 'quiet'),
   );
@@ -228,42 +225,35 @@ function manualForm(platform, value = '') {
     const res = await api('/api/check', { body: { platform: select.value, account: input.value } });
     if (res.error || ['unreadable', 'platform_closed', 'official_account'].includes(res.state)) { message.textContent = say(res.error ?? res.reason ?? res.state); return; }
     present({ ...res, account_input: input.value }, { method: 'manual', crop: null });
-  } }, el('label', { htmlFor: 'm-platform', textContent: '平台' }), select, el('label', { htmlFor: 'm-account', textContent: '帳號或個人檔案網址' }), input, note, message, el('button', { class: 'primary', textContent: '查詢' }));
+  } }, el('label', { class: 'field' }, '平台', select), el('label', { class: 'field' }, '帳號或個人檔案網址', input), note, message, el('button', { class: 'primary', textContent: '查詢' }));
   show(el('h2', { textContent: '手動核對' }), form, button('返回', back, 'quiet'));
 }
 $('manual').addEventListener('click', () => manualForm(info.allowFb ? 'fb' : 'ig'));
 
-const redeemedList = (entry) => entry.redeemed.map((g) => el('p', { class: 'used' }, el('b', { textContent: g.name }), `已兌換，${time(g.redeemed_at)}，${g.counter}`));
+const redeemedList = (entry) => entry.redeemed.map((g) => el('p', { class: 'used' }, icon('check_circle'), el('span', {}, el('b', { textContent: g.name }), `已兌換，${time(g.redeemed_at)}，${g.counter}`)));
 
 /** 兌換券：點禮品、再按一次確認，就標記為已兌換。 */
-async function coupon(entry, notice = '') {
-  await refresh(); // 先取得最新庫存
+function coupon(entry, notice = '') {
   const used = new Set(entry.redeemed.map((g) => g.gift_id));
-  const left = info.maxGifts - entry.redeemed.length;
+  const handle = el('p', { class: 'handle', textContent: entry.display_handle });
   if (entry.status === 'completed') {
-    return show(verdict('go', '兌換完成', entry.redeemed.length ? '' : '沒有兌換禮品'), el('p', { class: 'handle', textContent: entry.display_handle }), ...redeemedList(entry), button('下一位', next), ...adminTools(entry));
+    return show(verdict('go', '兌換完成', entry.redeemed.length ? '' : '沒有兌換禮品'), handle, ...redeemedList(entry), button('下一位', next), corrections(entry));
   }
   const message = el('p', { class: 'error', role: 'alert', textContent: notice });
+  const label = (tile, armed) => { tile.classList.toggle('armed', armed); tile.lastChild.textContent = armed ? '再按一次，標記為已兌換' : '點選兌換'; };
   const tiles = info.gifts.filter((g) => !used.has(g.id)).map((g) => {
-    const requestId = crypto.randomUUID();
-    const tile = el('button', { type: 'button', class: 'gift', disabled: g.remaining < 1 }, el('b', { textContent: g.name }), el('span', { textContent: g.remaining < 1 ? '已發完' : `剩 ${g.remaining}` }));
+    const requestId = crypto.randomUUID(); // 同一個 request_id 可安全重送
+    const tile = el('button', { type: 'button', class: 'gift' }, icon('redeem'), el('b', { textContent: g.name }), el('span', { textContent: '點選兌換' }));
     tile.addEventListener('click', async () => {
-      if (!tile.classList.contains('armed')) {
-        for (const t of tiles) if (t.classList.contains('armed')) disarm(t);
-        tile.classList.add('armed');
-        tile.lastChild.textContent = '再按一次，標記為已兌換';
-        return;
-      }
+      if (!tile.classList.contains('armed')) { for (const t of tiles) label(t, t === tile); return; }
       for (const t of tiles) t.disabled = true;
       const res = await api(`/api/entries/${entry.id}/redeem`, { body: { gift_id: g.id, request_id: requestId } });
       if (res.entry) return coupon(res.entry, res.error ? say(res.error) : '');
-      message.textContent = say(res.error); // 同一個 request_id 可安全重送
-      tiles.forEach((t, i) => { t.disabled = info.gifts.filter((x) => !used.has(x.id))[i].remaining < 1; });
+      message.textContent = say(res.error);
+      for (const t of tiles) t.disabled = false;
     });
-    tile.dataset.left = g.remaining;
     return tile;
   });
-  const disarm = (t) => { t.classList.remove('armed'); t.lastChild.textContent = `剩 ${t.dataset.left}`; };
   const finish = button(entry.redeemed.length ? '不再兌換，結束' : '未中獎／不兌換', async () => {
     finish.disabled = true;
     const res = await api(`/api/entries/${entry.id}/complete`, { body: {} });
@@ -271,26 +261,25 @@ async function coupon(entry, notice = '') {
     message.textContent = say(res.error);
     finish.disabled = false;
   }, 'quiet');
-  show(verdict('go', '點選要兌換的禮品', info.maxGifts > 1 ? `還可以換 ${left} 種` : ''), el('p', { class: 'handle', textContent: entry.display_handle }), message,
-    ...redeemedList(entry), tiles.length ? el('div', { class: 'gifts' }, ...tiles) : el('p', { class: 'note', textContent: '今天沒有其他可以兌換的禮品。' }),
-    entry.redeemed.length > 0 && button('先到這裡，之後再換', next), finish, ...adminTools(entry));
+  show(verdict('go', '點選禮品', info.maxGifts > 1 ? `還可以換 ${info.maxGifts - entry.redeemed.length} 種` : ''), handle, message,
+    ...redeemedList(entry), tiles.length ? el('div', { class: 'gifts' }, tiles) : el('p', { class: 'note', textContent: '今天沒有其他可以兌換的禮品。' }),
+    entry.redeemed.length > 0 && button('先到這裡，之後再換', next), finish, corrections(entry));
 }
 
-/** 現場主管才有的更正功能。 */
-function adminTools(entry) {
-  if (info.role !== 'admin') return [];
+/** 按錯時的更正功能。 */
+function corrections(entry) {
   const message = el('p', { class: 'error', role: 'alert' });
   const undo = entry.redeemed.map((g) => button(`復原「${g.name}」`, async () => {
     const res = await api(`/api/redemptions/${g.id}/undo`, { body: {} });
     res.entry ? coupon(res.entry) : (message.textContent = say(res.error));
-  }, 'quiet'));
+  }, 'tonal'));
   const reason = el('input', { id: 'void-reason', maxLength: 200, required: true });
   const form = el('form', { onsubmit: async (e) => {
     e.preventDefault();
     const res = await api(`/api/entries/${entry.id}/void`, { body: { reason: reason.value } });
     res.ok ? show(verdict('plain', '已作廢', '這個帳號可以重新登記。'), button('返回', next)) : (message.textContent = say(res.error));
-  } }, el('label', { htmlFor: 'void-reason', textContent: '作廢原因（不要寫帳號）' }), reason, el('button', { class: 'quiet', textContent: '作廢這筆登記' }));
-  return [el('details', {}, el('summary', { textContent: '主管更正' }), el('div', { class: 'tools' }, message, ...undo, !undo.length && form))];
+  } }, el('label', { class: 'field' }, '作廢原因（不要寫帳號）', reason), el('button', { class: 'tonal', textContent: '作廢這筆登記' }));
+  return el('details', {}, el('summary', { textContent: '按錯了，要更正' }), el('div', { class: 'tools' }, message, ...undo, !undo.length && form));
 }
 
 if (code) enter();

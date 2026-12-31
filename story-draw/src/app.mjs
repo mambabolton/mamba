@@ -1,6 +1,7 @@
 import { fromHandle, fromUrl, lookalikeKey } from './account-key.mjs';
 import { admin } from './admin.mjs';
-import { bearer, error, hashCode, json } from './http.mjs';
+import { bearer, error, hashCode, json, taipeiDate } from './http.mjs';
+import { normalizeTag } from './recognize.mjs';
 import { VERSION } from './version.mjs';
 
 const MAX_IMAGE_BYTES = 3_000_000;
@@ -11,9 +12,18 @@ function toBase64(bytes) {
 }
 
 const ENTRY = `SELECT e.id, e.platform, e.account_key, e.display_handle, e.status, e.registered_at, e.completed_at,
-  s.label AS counter, d.label AS day FROM entries e
+  s.label AS counter, d.date AS day FROM entries e
   JOIN staff s ON s.id = e.staff_id JOIN campaign_days d ON d.id = e.day_id`;
 const period = (staff) => (staff.limit_per === 'day' ? staff.day_id : '*');
+
+/** 分享規則：設定了哪些項目、照片上看到哪些、合起來是否符合。 */
+function shareCheck(staff, seen) {
+  const checks = [];
+  if (staff.official_ig) checks.push({ label: `@${staff.official_ig}`, found: seen.mentions.includes(staff.official_ig) });
+  if (staff.hashtag) checks.push({ label: `#${staff.hashtag}`, found: seen.hashtags.includes(normalizeTag(staff.hashtag)) });
+  const met = !checks.length || (staff.share_rule === 'all' ? checks.every((c) => c.found) : checks.some((c) => c.found));
+  return { screen: seen.screen, posted: seen.posted, checks, met };
+}
 
 export function createApp({ recognize, now = () => new Date() }) {
   const audit = (db, staff, action, entryId, detail = null) =>
@@ -44,7 +54,7 @@ export function createApp({ recognize, now = () => new Date() }) {
     if (!staff.day_id) return { state: 'campaign_not_open' };
     if (!account.ok) return { state: 'unreadable', reason: account.reason };
     if (!staff[account.platform === 'ig' ? 'allow_ig' : 'allow_fb']) return { state: 'platform_closed' };
-    if (account.platform === 'ig' && account.accountKey === staff.official_ig?.toLowerCase()) return { state: 'official_account' };
+    if (account.platform === 'ig' && account.accountKey === staff.official_ig) return { state: 'official_account' };
     const base = { platform: account.platform, account: account.accountKey, handle: account.displayHandle };
     const entry = await findActive(db, staff, account);
     if (entry) return { ...base, state: entry.status === 'completed' ? 'already_drawn' : 'registered', entry };
@@ -80,8 +90,7 @@ export function createApp({ recognize, now = () => new Date() }) {
       console.error('recognize_failed', e?.status ?? e?.name ?? 'unknown');
       return error('recognize_failed', 502);
     }
-    const official = staff.official_ig?.toLowerCase();
-    const share = { screen: seen.screen, posted: seen.posted, mentionsOfficial: official ? seen.mentions.includes(official) : null };
+    const share = shareCheck(staff, seen);
     if (seen.screen === 'facebook') return json({ state: 'facebook_manual', share });
     if (seen.ownStory || !seen.account) return json({ state: seen.ownStory ? 'own_story' : 'unreadable', share });
     return json({ ...(await check(db, staff, fromHandle('ig', seen.account))), confident: seen.confident, share });
@@ -123,7 +132,7 @@ export function createApp({ recognize, now = () => new Date() }) {
     return json({ entry: await getEntry(db, staff, id) }, 201);
   }
 
-  /** 點選禮品＝已兌換。次數、庫存與券是否用完，由資料庫一次判斷。 */
+  /** 點選禮品＝已兌換。次數與券是否用完，由資料庫一次判斷。 */
   async function redeem(id, body, db, staff) {
     if (!staff.day_id) return error('campaign_not_open', 403);
     if (!/^[\w-]{8,64}$/.test(body?.request_id ?? '')) return error('bad_request', 400);
@@ -137,13 +146,13 @@ export function createApp({ recognize, now = () => new Date() }) {
     if (!gift) return error('unknown_gift', 400);
     try {
       await db.batch([
-        db.prepare('INSERT INTO redemptions (id, request_id, campaign_id, entry_id, gift_id, staff_id, redeemed_at) VALUES (?, ?, ?, ?, ?, ?, ?)')
-          .bind(crypto.randomUUID(), body.request_id, staff.campaign_id, id, gift.id, staff.id, now().toISOString()),
+        db.prepare('INSERT INTO redemptions (id, request_id, campaign_id, entry_id, day_id, gift_id, staff_id, redeemed_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
+          .bind(crypto.randomUUID(), body.request_id, staff.campaign_id, id, staff.day_id, gift.id, staff.id, now().toISOString()),
         audit(db, staff, 'redeemed', id, gift.id),
       ]);
     } catch (e) {
       const message = String(e?.message);
-      const reason = /entry_closed/.test(message) ? 'entry_closed' : /UNIQUE/.test(message) ? 'already_redeemed' : /CHECK/.test(message) ? 'out_of_stock' : null;
+      const reason = /entry_closed/.test(message) ? 'entry_closed' : /UNIQUE/.test(message) ? 'already_redeemed' : null;
       if (!reason) throw e;
       return error(reason, 409, { entry: await getEntry(db, staff, id) });
     }
@@ -161,7 +170,6 @@ export function createApp({ recognize, now = () => new Date() }) {
   }
 
   async function undo(id, db, staff) {
-    if (staff.role !== 'admin') return error('admin_only', 403);
     const row = await db.prepare('SELECT entry_id FROM redemptions WHERE id = ? AND campaign_id = ? AND undone_at IS NULL').bind(id, staff.campaign_id).first();
     if (!row) return error('not_found', 404);
     const result = await db.prepare('UPDATE redemptions SET undone_at = ?, undone_by = ? WHERE id = ? AND undone_at IS NULL').bind(now().toISOString(), staff.id, id).run();
@@ -170,7 +178,6 @@ export function createApp({ recognize, now = () => new Date() }) {
   }
 
   async function voidEntry(id, body, db, staff) {
-    if (staff.role !== 'admin') return error('admin_only', 403);
     const reason = String(body?.reason ?? '').trim().slice(0, 200);
     if (!reason) return error('reason_required', 400);
     const result = await db.prepare(`UPDATE entries SET status = 'voided', voided_at = ?, voided_by = ?, void_reason = ? WHERE id = ? AND campaign_id = ? AND status <> 'voided'
@@ -182,15 +189,15 @@ export function createApp({ recognize, now = () => new Date() }) {
   }
 
   async function me(db, staff) {
-    const [gifts, counts, blocked] = await db.batch([
-      db.prepare('SELECT id, name, remaining FROM gifts WHERE campaign_id = ? AND active = 1 AND (day_id IS NULL OR day_id = ?) ORDER BY name').bind(staff.campaign_id, staff.day_id),
+    const [gifts, counts, redeemed] = await db.batch([
+      db.prepare('SELECT id, name FROM gifts WHERE campaign_id = ? AND active = 1 AND (day_id IS NULL OR day_id = ?) ORDER BY name').bind(staff.campaign_id, staff.day_id),
       db.prepare("SELECT count(*) AS n FROM entries WHERE campaign_id = ? AND day_id = ? AND status <> 'voided'").bind(staff.campaign_id, staff.day_id),
-      db.prepare("SELECT count(*) AS n FROM audit_log WHERE campaign_id = ? AND action = 'duplicate_blocked' AND created_at >= ?").bind(staff.campaign_id, staff.day_starts ?? '9'),
+      db.prepare('SELECT count(*) AS n FROM redemptions WHERE campaign_id = ? AND day_id = ? AND undone_at IS NULL').bind(staff.campaign_id, staff.day_id),
     ]);
     return json({
-      campaign: staff.campaign_name, day: staff.day_label, counter: staff.label, role: staff.role, official: staff.official_ig,
-      allowFb: !!staff.allow_fb, maxGifts: staff.max_gifts, limitPer: staff.limit_per, gifts: gifts.results,
-      stats: { today: counts.results[0].n, blocked: blocked.results[0].n },
+      campaign: staff.campaign_name, day: staff.day, counter: staff.label, allowFb: !!staff.allow_fb, maxGifts: staff.max_gifts,
+      share: { rule: staff.share_rule, need: [staff.official_ig && `@${staff.official_ig}`, staff.hashtag && `#${staff.hashtag}`].filter(Boolean) },
+      gifts: gifts.results, stats: { today: counts.results[0].n, redeemed: redeemed.results[0].n },
     });
   }
 
@@ -204,13 +211,12 @@ export function createApp({ recognize, now = () => new Date() }) {
       if (pathname.startsWith('/api/admin/')) return admin(request, env, pathname, now);
 
       const db = env.DB;
-      const at = now().toISOString();
       const code = bearer(request);
-      const staff = code && await db.prepare(`SELECT s.id, s.campaign_id, s.label, s.role, c.name AS campaign_name, c.allow_ig, c.allow_fb,
-        c.official_ig, c.limit_per, c.max_gifts, d.id AS day_id, d.label AS day_label, d.starts_at AS day_starts
+      const staff = code && await db.prepare(`SELECT s.id, s.campaign_id, s.label, c.name AS campaign_name, c.allow_ig, c.allow_fb,
+        c.official_ig, c.hashtag, c.share_rule, c.limit_per, c.max_gifts, d.id AS day_id, d.date AS day
         FROM staff s JOIN campaigns c ON c.id = s.campaign_id
-        LEFT JOIN campaign_days d ON d.campaign_id = c.id AND d.starts_at <= ? AND d.ends_at > ?
-        WHERE s.code_hash = ? AND s.active = 1 AND c.purged_at IS NULL`).bind(at, at, await hashCode(code)).first();
+        LEFT JOIN campaign_days d ON d.campaign_id = c.id AND d.date = ?
+        WHERE s.code_hash = ? AND s.active = 1 AND c.purged_at IS NULL`).bind(taipeiDate(now()), await hashCode(code)).first();
       if (!staff) return error('bad_code', 401);
 
       if (route === 'GET /api/me') return me(db, staff);
@@ -231,7 +237,7 @@ export function createApp({ recognize, now = () => new Date() }) {
     async scheduled(_event, env) {
       const at = now().toISOString();
       const due = (await env.DB.prepare(`SELECT c.id FROM campaigns c JOIN campaign_days d ON d.campaign_id = c.id WHERE c.purged_at IS NULL
-        GROUP BY c.id HAVING julianday(max(d.ends_at)) + c.purge_days <= julianday(?)`).bind(at).all()).results;
+        GROUP BY c.id HAVING julianday(max(d.date)) + 1 + c.purge_days <= julianday(?)`).bind(taipeiDate(now())).all()).results;
       for (const { id } of due) {
         await env.DB.batch([
           env.DB.prepare("UPDATE entries SET account_key = 'purged:' || id, lookalike_key = 'purged:' || id, display_handle = NULL, void_reason = CASE WHEN void_reason IS NULL THEN NULL ELSE 'purged' END WHERE campaign_id = ?").bind(id),

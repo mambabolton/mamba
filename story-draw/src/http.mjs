@@ -7,3 +7,6 @@ export async function hashCode(code) {
   return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, '0')).join('');
 }
 export const bearer = (request) => /^Bearer (.{8,128})$/.exec(request.headers.get('authorization') ?? '')?.[1];
+
+/** 活動以台灣日期計算，整日開放。 */
+export const taipeiDate = (date) => new Date(+date + 8 * 3_600_000).toISOString().slice(0, 10);

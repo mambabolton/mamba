@@ -4,7 +4,9 @@ PRAGMA foreign_keys = ON;
 CREATE TABLE campaigns (
   id           TEXT PRIMARY KEY,
   name         TEXT NOT NULL,
-  official_ig  TEXT,                     -- 粉絲必須標註的帳號；掃到它時不可當成粉絲
+  official_ig  TEXT,                     -- 必須標註的 IG 帳號；掃到它時不可當成粉絲
+  hashtag      TEXT,                     -- 必須出現的標籤，不含 #
+  share_rule   TEXT NOT NULL DEFAULT 'any' CHECK (share_rule IN ('any', 'all')),          -- 帳號與標籤擇一，或兩種都要
   limit_per    TEXT NOT NULL DEFAULT 'campaign' CHECK (limit_per IN ('campaign', 'day')), -- 每帳號整場一次，或每天一次
   max_gifts    INTEGER NOT NULL DEFAULT 1 CHECK (max_gifts BETWEEN 1 AND 50),             -- 每次資格可兌換幾種禮品
   allow_ig     INTEGER NOT NULL DEFAULT 1 CHECK (allow_ig IN (0, 1)),
@@ -17,10 +19,8 @@ CREATE TABLE campaigns (
 CREATE TABLE campaign_days (
   id           TEXT PRIMARY KEY,
   campaign_id  TEXT NOT NULL REFERENCES campaigns(id),
-  label        TEXT NOT NULL,            -- 例如「第一天」
-  starts_at    TEXT NOT NULL,
-  ends_at      TEXT NOT NULL,
-  CHECK (ends_at > starts_at),
+  date         TEXT NOT NULL CHECK (date GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]'), -- 台灣日期，整日開放
+  UNIQUE (campaign_id, date),
   UNIQUE (id, campaign_id)
 );
 
@@ -29,8 +29,6 @@ CREATE TABLE gifts (
   campaign_id  TEXT NOT NULL REFERENCES campaigns(id),
   day_id       TEXT,                     -- NULL 代表每一天都能換
   name         TEXT NOT NULL,
-  total        INTEGER NOT NULL CHECK (total >= 0),
-  remaining    INTEGER NOT NULL CHECK (remaining >= 0 AND remaining <= total),
   active       INTEGER NOT NULL DEFAULT 1 CHECK (active IN (0, 1)),
   FOREIGN KEY (day_id, campaign_id) REFERENCES campaign_days(id, campaign_id),
   UNIQUE (id, campaign_id)
@@ -40,7 +38,6 @@ CREATE TABLE staff (
   id           TEXT PRIMARY KEY,
   campaign_id  TEXT NOT NULL REFERENCES campaigns(id),
   label        TEXT NOT NULL,            -- 例如「A 櫃台」
-  role         TEXT NOT NULL CHECK (role IN ('staff', 'admin')), -- admin 可復原兌換與作廢登記
   code_hash    TEXT NOT NULL UNIQUE,     -- 登入代碼只存雜湊值
   active       INTEGER NOT NULL DEFAULT 1 CHECK (active IN (0, 1)),
   UNIQUE (id, campaign_id)
@@ -88,12 +85,14 @@ CREATE TABLE redemptions (
   request_id   TEXT NOT NULL UNIQUE,
   campaign_id  TEXT NOT NULL,
   entry_id     TEXT NOT NULL,
+  day_id       TEXT NOT NULL,            -- 兌換當天，可能晚於登記當天；統計以此為準
   gift_id      TEXT NOT NULL,
   staff_id     TEXT NOT NULL,
   redeemed_at  TEXT NOT NULL,
   undone_at    TEXT,
   undone_by    TEXT,
   FOREIGN KEY (entry_id, campaign_id) REFERENCES entries(id, campaign_id),
+  FOREIGN KEY (day_id, campaign_id) REFERENCES campaign_days(id, campaign_id),
   FOREIGN KEY (gift_id, campaign_id) REFERENCES gifts(id, campaign_id),
   FOREIGN KEY (staff_id, campaign_id) REFERENCES staff(id, campaign_id),
   FOREIGN KEY (undone_by, campaign_id) REFERENCES staff(id, campaign_id)
@@ -102,7 +101,7 @@ CREATE TABLE redemptions (
 CREATE UNIQUE INDEX one_redemption_per_gift ON redemptions (entry_id, gift_id) WHERE undone_at IS NULL;
 CREATE INDEX redemptions_by_gift ON redemptions (gift_id);
 
--- 兌換、扣庫存、券用完，全部在同一個動作內完成；任何一項不成立就整筆取消。
+-- 兌換與券用完在同一個動作內完成；券已結束時整筆取消。
 CREATE TRIGGER redeem_guard BEFORE INSERT ON redemptions
 WHEN (SELECT status FROM entries WHERE id = NEW.entry_id) IS NOT 'registered'
 BEGIN
@@ -111,7 +110,6 @@ END;
 
 CREATE TRIGGER redeem_apply AFTER INSERT ON redemptions
 BEGIN
-  UPDATE gifts SET remaining = remaining - 1 WHERE id = NEW.gift_id;
   UPDATE entries SET status = 'completed', completed_at = NEW.redeemed_at
   WHERE id = NEW.entry_id
     AND (SELECT count(*) FROM redemptions WHERE entry_id = NEW.entry_id AND undone_at IS NULL)
@@ -121,7 +119,6 @@ END;
 CREATE TRIGGER redeem_undo AFTER UPDATE OF undone_at ON redemptions
 WHEN OLD.undone_at IS NULL AND NEW.undone_at IS NOT NULL
 BEGIN
-  UPDATE gifts SET remaining = remaining + 1 WHERE id = NEW.gift_id;
   UPDATE entries SET status = 'registered', completed_at = NULL WHERE id = NEW.entry_id AND status = 'completed';
 END;
 

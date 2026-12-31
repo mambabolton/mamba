@@ -3,24 +3,28 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#141312">
+<meta name="theme-color" content="#f8fafd">
 <meta name="robots" content="noindex">
-<title>限動抽獎核對</title>
+<title>限動禮品兌換</title>
+<link rel="icon" href="/images/icon-192.png">
+<link rel="apple-touch-icon" href="/images/icon-192.png">
 <link rel="stylesheet" href="/style.css">
 <script type="module" src="/main.js"></script>
 </head>
 <body>
-<main id="login" class="page">
-  <h1>限動抽獎核對</h1>
+<main id="login" class="login">
+  <img src="/images/login.webp" alt="" width="1200" height="900">
+  <h1>限動禮品兌換</h1>
   <form id="login-form">
-    <label for="code">櫃台代碼</label>
-    <input id="code" autocomplete="off" autocapitalize="characters" spellcheck="false" required minlength="8">
+    <label class="field">登入代碼
+      <input id="code" autocomplete="off" autocapitalize="characters" spellcheck="false" required minlength="8">
+    </label>
     <p id="login-error" class="error" role="alert"></p>
     <button class="primary">開始</button>
   </form>
 </main>
 
-<main id="scan" class="page" hidden>
+<main id="scan" hidden>
   <header>
     <div><strong id="campaign"></strong><span id="counter"></span></div>
     <div id="stats" aria-live="polite"></div>
@@ -31,9 +35,9 @@
     <p id="hint">把粉絲的整個手機畫面放進框內</p>
   </div>
   <footer>
-    <button id="manual" class="quiet">FB／手動</button>
-    <button id="shoot" aria-label="拍照"></button>
-    <label class="quiet" for="file">選照片</label>
+    <button id="manual"><svg class="icon" aria-hidden="true"><use href="/icons.svg#keyboard"/></svg>FB／手動</button>
+    <button id="shoot" aria-label="拍照"><svg class="icon" aria-hidden="true"><use href="/icons.svg#photo_camera"/></svg></button>
+    <label class="button" for="file"><svg class="icon" aria-hidden="true"><use href="/icons.svg#photo_library"/></svg>選照片</label>
     <input id="file" type="file" accept="image/*" capture="environment">
   </footer>
 </main>

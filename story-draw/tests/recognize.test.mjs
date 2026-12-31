@@ -13,11 +13,11 @@ const reply = (output, stop_reason = 'end_turn') => {
   });
   return { recognize, sent };
 };
-const good = { screen: 'ig_story', account: ' some.fan ', own_story_label: false, confident: true, mentions: ['@Demo.Artist'], posted: '3 小時' };
+const good = { screen: 'ig_story', account: ' some.fan ', own_story_label: false, confident: true, mentions: ['@Demo.Artist'], hashtags: ['＃新專輯Live'], posted: '3 小時' };
 
 test('送出照片並整理辨識結果', async () => {
   const { recognize, sent } = reply(good);
-  assert.deepEqual(await recognize('AAAA'), { screen: 'ig_story', account: 'some.fan', ownStory: false, confident: true, mentions: ['demo.artist'], posted: '3 小時' });
+  assert.deepEqual(await recognize('AAAA'), { screen: 'ig_story', account: 'some.fan', ownStory: false, confident: true, mentions: ['demo.artist'], hashtags: ['新專輯live'], posted: '3 小時' });
   assert.equal(sent[0].messages[0].content[0].source.data, 'AAAA');
 });
 

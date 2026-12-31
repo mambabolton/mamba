@@ -3,12 +3,12 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { getPlatformProxy } from 'wrangler';
 import { createApp } from '../src/app.mjs';
-import { dayRange } from '../src/admin.mjs';
+import { dateRange } from '../src/admin.mjs';
 
 const ADMIN_KEY = 'test-admin-key-123456';
 let proxy; let DB; let seen; let calls = 0; let clock;
 const app = createApp({ recognize: async () => { calls++; if (seen instanceof Error) throw seen; return seen; }, now: () => new Date(clock) });
-const story = (account, extra = {}) => ({ screen: 'ig_story', account, ownStory: false, confident: true, mentions: ['demo.artist'], posted: '3 小時', ...extra });
+const story = (account, extra = {}) => ({ screen: 'ig_story', account, ownStory: false, confident: true, mentions: ['demo.artist'], hashtags: [], posted: '3 小時', ...extra });
 const DAY1 = '2027-01-10T04:00:00.000Z'; // 台灣時間 1/10 中午
 const DAY2 = '2027-01-11T04:00:00.000Z';
 
@@ -34,20 +34,19 @@ const admin = (path, body, method) => call(`/api/admin/${path}`, body, ADMIN_KEY
 let n = 0;
 const rid = () => `request-${++n}`;
 /** 用管理 API 建立兩天的活動，回傳操作用的捷徑。 */
-async function campaign(rules = {}, gifts = [['海報', 1], ['貼紙', 50]]) {
+async function campaign(rules = {}, gifts = [['海報'], ['貼紙']]) {
   clock = DAY1;
-  const base = { name: '測試活動', official_ig: '@Demo.Artist', limit_per: 'campaign', max_gifts: 1, purge_days: 30, ...rules };
+  const base = { name: '測試活動', official_ig: '@Demo.Artist', hashtag: '', share_rule: 'any', limit_per: 'campaign', max_gifts: 1, purge_days: 30, ...rules };
   const { id } = await admin('campaigns', base);
-  for (const [label, date] of [['第一天', '2027-01-10'], ['第二天', '2027-01-11']]) await admin(`campaigns/${id}/days`, { label, date, start: '10:00', end: '22:00' });
+  await admin(`campaigns/${id}/days`, { from: '2027-01-10', to: '2027-01-11' });
   const view = async () => (await admin('campaigns')).campaigns.find((c) => c.id === id);
   const { days } = await view();
-  for (const [name, total, day] of gifts) await admin(`campaigns/${id}/gifts`, { name, total, day_id: day === undefined ? null : days[day].id });
+  for (const [name, day] of gifts) await admin(`campaigns/${id}/gifts`, { name, day_id: day === undefined ? null : days[day].id });
   const A = (await admin(`campaigns/${id}/staff`, { label: 'A 櫃台' })).code;
   const B = (await admin(`campaigns/${id}/staff`, { label: 'B 櫃台' })).code;
-  const boss = (await admin(`campaigns/${id}/staff`, { label: '主管', role: 'admin' })).code;
   const giftId = Object.fromEntries((await view()).gifts.map((g) => [g.name, g.id]));
   return {
-    id, base, days, view, A, B, boss, giftId,
+    id, base, days, view, A, B, giftId,
     photo: (s, code = A) => { seen = s; return call('/api/recognize', new Uint8Array([1]), code); },
     register: (account, extra = {}, code = A) => call('/api/entries', { platform: 'ig', account, method: 'photo', share_checked: true, request_id: rid(), ...extra }, code),
     redeem: (entry, name, code = A, request_id = rid()) => call(`/api/entries/${entry.id}/redeem`, { gift_id: giftId[name], request_id }, code),
@@ -58,7 +57,7 @@ test('登記並點選禮品後，另一個櫃台立刻看到已經領過', async
   const c = await campaign();
   const first = await c.photo(story('Some.Fan'));
   assert.equal(first.state, 'available');
-  assert.equal(first.share.mentionsOfficial, true);
+  assert.equal(first.share.met, true);
   const { entry, status } = await c.register('Some.Fan');
   assert.equal(status, 201);
   assert.equal((await c.photo(story('some.fan'), c.B)).state, 'registered');
@@ -69,8 +68,8 @@ test('登記並點選禮品後，另一個櫃台立刻看到已經領過', async
   assert.equal((await c.register('some.fan', {}, c.B)).status, 409);
   assert.equal((await c.redeem(entry, '貼紙', c.B)).error, 'entry_closed');
   const me = await call('/api/me', undefined, c.B);
-  assert.deepEqual(me.stats, { today: 1, blocked: 2 });
-  assert.equal(me.gifts.find((g) => g.name === '海報').remaining, 0);
+  assert.deepEqual(me.stats, { today: 1, redeemed: 1 });
+  assert.equal((await c.view()).blocked[0].n, 2);
 });
 
 test('整場一次：第二天仍被擋；每天一次：第二天可再領', async () => {
@@ -85,7 +84,7 @@ test('整場一次：第二天仍被擋；每天一次：第二天可再領', as
 });
 
 test('可換多種禮品時，每種只能換一次，換滿就結束，可以分兩天換', async () => {
-  const c = await campaign({ max_gifts: 2 }, [['海報', 5], ['貼紙', 5], ['扇子', 5, 1]]);
+  const c = await campaign({ max_gifts: 2 }, [['海報'], ['貼紙'], ['扇子', 1]]);
   const { entry } = await c.register('multi.fan');
   assert.equal((await c.redeem(entry, '海報')).entry.status, 'registered');
   assert.equal((await c.redeem(entry, '海報', c.B)).error, 'already_redeemed');
@@ -95,22 +94,16 @@ test('可換多種禮品時，每種只能換一次，換滿就結束，可以�
   assert.equal((await c.redeem(entry, '扇子')).entry.status, 'completed');
 });
 
-test('多人同時操作：登記只成功一次，不超換、不超發', async () => {
+test('多人同時操作：登記只成功一次，不會超換', async () => {
   const c = await campaign();
   const reg = await Promise.all(Array.from({ length: 6 }, (_, i) => c.register('race.fan', {}, i % 2 ? c.A : c.B)));
   assert.deepEqual(reg.map((r) => r.status).sort(), [201, 409, 409, 409, 409, 409]);
   const entry = reg.find((r) => r.status === 201).entry;
   const both = await Promise.all([c.redeem(entry, '海報', c.A), c.redeem(entry, '貼紙', c.B)]);
   assert.deepEqual(both.map((r) => r.status).sort(), [200, 409]);
-
-  const d = await campaign();
-  const fans = await Promise.all(['fan.a', 'fan.b', 'fan.c'].map((f) => d.register(f)));
-  const last = await Promise.all(fans.map((f) => d.redeem(f.entry, '海報')));
-  assert.deepEqual(last.map((r) => r.error ?? 'ok').sort(), ['ok', 'out_of_stock', 'out_of_stock']);
-  assert.equal((await d.view()).gifts.find((g) => g.name === '海報').remaining, 0);
 });
 
-test('網路重送同一次操作不會重複登記或重複扣庫存', async () => {
+test('網路重送同一次操作不會重複登記或重複計數', async () => {
   const c = await campaign({ max_gifts: 2 });
   const a = await c.register('retry.fan', { request_id: 'same-request' });
   const b = await c.register('retry.fan', { request_id: 'same-request' });
@@ -119,23 +112,21 @@ test('網路重送同一次操作不會重複登記或重複扣庫存', async ()
   assert.equal((await c.register('else.fan', { request_id: 'same-request' })).error, 'request_id_reused');
   await c.redeem(a.entry, '貼紙', c.A, 'same-redeem');
   assert.equal((await c.redeem(a.entry, '貼紙', c.A, 'same-redeem')).status, 200);
-  assert.equal((await c.view()).gifts.find((g) => g.name === '貼紙').remaining, 49);
+  assert.equal((await c.view()).redeemed[0].n, 1);
 });
 
-test('主管可復原與作廢，工作人員不行，不同活動互相隔離', async () => {
+test('每位工作人員都可復原與作廢，不同活動互相隔離', async () => {
   const c = await campaign();
   const other = await campaign();
   const { entry } = await c.register('oops.fan');
   const { entry: used } = await c.redeem(entry, '海報');
   const undo = `/api/redemptions/${used.redeemed[0].id}/undo`;
   const cancel = `/api/entries/${entry.id}/void`;
-  assert.equal((await call(undo, {}, c.A)).status, 403);
-  assert.equal((await call(undo, {}, other.boss)).status, 404);
-  assert.equal((await call(cancel, { reason: '掃錯' }, c.boss)).error, 'undo_first');
-  assert.equal((await call(undo, {}, c.boss)).entry.status, 'registered');
-  assert.equal((await c.view()).gifts.find((g) => g.name === '海報').remaining, 1);
-  assert.equal((await call(cancel, { reason: '掃錯' }, c.A)).status, 403);
-  assert.equal((await call(cancel, { reason: '掃錯' }, c.boss)).status, 200);
+  assert.equal((await call(undo, {}, other.B)).status, 404);
+  assert.equal((await call(cancel, { reason: '掃錯' }, c.A)).error, 'undo_first');
+  assert.equal((await call(undo, {}, c.B)).entry.status, 'registered');
+  assert.deepEqual((await c.view()).redeemed, []);
+  assert.equal((await call(cancel, { reason: '掃錯' }, c.A)).status, 200);
   assert.equal((await c.register('oops.fan')).status, 201);
   assert.equal((await other.register('oops.fan')).status, 201);
   assert.equal((await other.redeem(entry, '海報')).status, 404);
@@ -172,10 +163,14 @@ test('FB 人工核對', async () => {
   assert.equal((await call('/api/check', { platform: 'ig', account: url }, c.A)).reason, 'platform_mismatch');
 });
 
-test('不在活動時間內不能登記或兌換，也不會花辨識費用', async () => {
+test('整日開放：台灣時間午夜換日，非活動日不能操作也不花辨識費用', async () => {
   const c = await campaign();
+  clock = '2027-01-09T16:00:00.000Z'; // 1/10 00:00
   const { entry } = await c.register('early.fan');
-  clock = '2027-01-10T14:00:00.000Z'; // 台灣時間 22:00 整，第一天結束
+  assert.equal(entry.day, '2027-01-10');
+  clock = '2027-01-11T15:59:59.000Z'; // 1/11 23:59
+  assert.equal((await c.photo(story('night.fan'))).state, 'available');
+  clock = '2027-01-11T16:00:00.000Z'; // 1/12 00:00
   calls = 0;
   assert.equal((await c.photo(story('night.fan'))).state, 'campaign_not_open');
   assert.equal(calls, 0);
@@ -183,22 +178,49 @@ test('不在活動時間內不能登記或兌換，也不會花辨識費用', as
   assert.equal((await c.redeem(entry, '貼紙')).error, 'campaign_not_open');
 });
 
-test('管理：密碼、日期、庫存與規則的保護', async () => {
+test('分享規則：帳號與標籤可擇一或都要，只設一種時就看那一種', async () => {
+  const both = { mentions: ['demo.artist'], hashtags: ['新專輯live'] };
+  const met = async (rules, found) => (await (await campaign(rules)).photo(story('share.fan', { mentions: [], hashtags: [], ...found }))).share.met;
+  const tag = { hashtag: '#新專輯Live' };
+  assert.equal(await met({ ...tag, share_rule: 'any' }, { hashtags: both.hashtags }), true);
+  assert.equal(await met({ ...tag, share_rule: 'any' }, {}), false);
+  assert.equal(await met({ ...tag, share_rule: 'all' }, { hashtags: both.hashtags }), false);
+  assert.equal(await met({ ...tag, share_rule: 'all' }, both), true);
+  assert.equal(await met({ ...tag, official_ig: '', share_rule: 'all' }, { hashtags: both.hashtags }), true);
+  assert.equal(await met({ official_ig: '', share_rule: 'all' }, {}), true);
+});
+
+test('統計以兌換當天計算，復原的不算', async () => {
+  const c = await campaign({ max_gifts: 2 });
+  const { entry } = await c.register('stat.fan');
+  await c.redeem(entry, '海報');
+  const other = await c.redeem((await c.register('stat.two')).entry, '海報');
+  await call(`/api/redemptions/${other.entry.redeemed[0].id}/undo`, {}, c.A);
+  clock = DAY2;
+  await c.redeem(entry, '貼紙');
+  const v = await c.view();
+  const n = (gift, day) => v.redeemed.find((r) => r.gift_id === c.giftId[gift] && r.day_id === c.days[day].id)?.n ?? 0;
+  assert.deepEqual([n('海報', 0), n('海報', 1), n('貼紙', 0), n('貼紙', 1)], [1, 0, 0, 1]);
+  assert.deepEqual(v.entries.map((e) => e.n), [2]);
+});
+
+test('管理：密碼、日期與規則的保護', async () => {
   const c = await campaign();
-  assert.equal((await call('/api/admin/campaigns', undefined, c.boss)).status, 401);
+  assert.equal((await call('/api/admin/campaigns', undefined, c.A)).status, 401);
   assert.equal((await app.fetch(new Request('https://x.test/api/admin/campaigns', { headers: { authorization: 'Bearer undefined' } }), { DB })).status, 401);
-  assert.deepEqual(dayRange({ date: '2027-01-10', start: '18:00', end: '01:00' }), ['2027-01-10T10:00:00.000Z', '2027-01-10T17:00:00.000Z']);
-  assert.equal((await admin(`campaigns/${c.id}/days`, { label: '重疊', date: '2027-01-10', start: '21:00', end: '23:00' })).error, 'days_overlap');
+  assert.deepEqual(dateRange('2027-02-27', '2027-03-01'), ['2027-02-27', '2027-02-28', '2027-03-01']);
+  for (const bad of [['2027-02-30'], ['2027-01-02', '2027-01-01'], ['x']]) assert.throws(() => dateRange(...bad), /bad_date/);
+  await admin(`campaigns/${c.id}/days`, { from: '2027-01-11', to: '2027-01-12' });
+  assert.deepEqual((await c.view()).days.map((d) => d.date), ['2027-01-10', '2027-01-11', '2027-01-12']);
   await c.redeem((await c.register('stock.fan')).entry, '貼紙');
-  const gift = `gifts/${c.giftId['貼紙']}`;
-  assert.equal((await admin(gift, { name: '貼紙', total: 0 }, 'PUT')).error, 'below_redeemed');
-  assert.equal((await admin(gift, { name: '貼紙', total: 60 }, 'PUT')).status, 200);
-  assert.equal((await c.view()).gifts.find((g) => g.name === '貼紙').remaining, 59);
+  assert.equal((await admin(`gifts/${c.giftId['貼紙']}`, undefined, 'DELETE')).error, 'gift_in_use');
+  assert.equal((await admin(`gifts/${c.giftId['海報']}`, undefined, 'DELETE')).status, 200);
   assert.equal((await admin(`campaigns/${c.id}`, { ...c.base, limit_per: 'day' }, 'PUT')).error, 'rules_locked');
-  assert.equal((await admin(`campaigns/${c.id}`, { ...c.base, name: '新名稱' }, 'PUT')).status, 200);
+  assert.equal((await admin(`campaigns/${c.id}`, { ...c.base, hashtag: '有 空格' }, 'PUT')).error, 'bad_hashtag');
+  assert.equal((await admin(`campaigns/${c.id}`, { ...c.base, name: '新名稱', hashtag: '#新標籤' }, 'PUT')).status, 200);
   assert.equal((await admin(`days/${c.days[0].id}`, undefined, 'DELETE')).error, 'day_in_use');
   assert.equal((await admin(`days/${c.days[1].id}`, undefined, 'DELETE')).status, 200);
-  const staff = (await c.view()).staff;
+  const { staff } = await c.view();
   assert.ok(staff.every((s) => !('code_hash' in s)));
   await admin(`staff/${staff.find((s) => s.label === 'A 櫃台').id}/disable`, {});
   assert.equal((await call('/api/me', undefined, c.A)).status, 401);
@@ -208,10 +230,10 @@ test('最後一天結束滿指定天數後，清除所有帳號名稱', async ()
   const c = await campaign({ purge_days: 1 });
   await c.register('purge.me');
   const names = async () => JSON.stringify((await DB.prepare('SELECT * FROM entries WHERE campaign_id = ?').bind(c.id).all()).results);
-  clock = '2027-01-12T13:59:00.000Z';
+  clock = '2027-01-12T15:59:00.000Z';
   await app.scheduled({}, { DB });
   assert.match(await names(), /purge\.me/);
-  clock = '2027-01-12T14:00:00.000Z';
+  clock = '2027-01-12T16:00:00.000Z';
   await app.scheduled({}, { DB });
   assert.doesNotMatch(await names(), /purge\.me/);
   assert.equal((await call('/api/me', undefined, c.A)).status, 401);
