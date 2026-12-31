@@ -83,7 +83,7 @@ try {
   await m.click('button:text-is("建立")');
   await m.waitForSelector('h1:text-is("新專輯簽唱會")');
   const go = (name) => m.click(`[role=tab]:text-is("${name}")`);
-  await go('規則');
+  await go('設定');
   await m.fill('[name=purge_days]', '14'); // 尚未儲存，下面新增其他資料後仍要保留
   await go('日期');
   await m.fill('[name=from]', taipei(0));
@@ -102,7 +102,7 @@ try {
     await m.waitForFunction((n) => document.querySelectorAll('.gift-row').length === n, i + 1);
   }
   await m.screenshot({ path: join(dir, '9-admin-gifts.png') });
-  await go('規則');
+  await go('設定');
   assert.equal(await m.inputValue('[name=purge_days]'), '14', '新增其他資料不會清掉尚未儲存的內容');
   assert(await m.isChecked('[name=limit_per][value=day]') && await m.isChecked('[name=share_rule][value=all]'), '規則有存下來');
 
@@ -238,6 +238,23 @@ try {
   await b.fill('#m-account', 'off.line');
   await b.click('text=查詢');
   await b.waitForSelector('text=連線中斷');
+  // 刪除活動
+  await m.click('#scan .open-admin');
+  const remove = async (name, typed) => {
+    await m.click(`.campaign:has-text("${name}")`);
+    await go('設定');
+    await m.click('text=刪除這場活動');
+    if (typed) { await m.fill('[name=confirm]', typed); await m.locator('[name=confirm]').scrollIntoViewIfNeeded(); await m.screenshot({ path: join(dir, '7b-delete.png') }); }
+    await m.click('button:text-is("確定刪除")');
+  };
+  await remove('第二場活動');
+  await m.waitForFunction(() => document.querySelectorAll('.campaign').length === 1);
+  await remove('新專輯簽唱會', '打錯');
+  await m.waitForSelector('text=名稱不一樣，沒有刪除');
+  await m.fill('[name=confirm]', '新專輯簽唱會');
+  await m.click('button:text-is("確定刪除")');
+  await m.waitForSelector('text=還沒有活動');
+
   assert.deepEqual(errors, []);
   console.log(`流程測試通過，截圖在 ${dir}`);
 } catch (e) {

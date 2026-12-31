@@ -24,6 +24,7 @@ button:disabled{background:#e3e3e3!important;color:#6b6e6d!important;cursor:defa
 .primary{background:var(--blue);color:var(--on-blue)}
 .tonal{background:var(--tonal);color:var(--on-tonal)}
 .outlined{border:1px solid #747775;color:var(--blue)}
+.danger{border:1px solid var(--error);color:var(--error)}
 .text{color:var(--blue);padding-inline:14px}
 .square{width:48px;padding:0;color:var(--dim)}
 .error{color:var(--error)}.error:empty{display:none}
@@ -215,7 +216,7 @@ const MESSAGES = {
   bad_code: '管理密碼不正確。', busy: '同時有人在操作，請再按一次。', network: '連線中斷，請再試一次。', name_required: '請填寫名稱，最多 60 個字。', bad_number: '數量不正確。',
   bad_date: '日期不正確，結束日期不能早於開始日期。', too_many_days: '一次最多新增 60 天。', bad_handle: 'IG 帳號只能有英文、數字、句點和底線。',
   bad_hashtag: '標籤中間不能有空格、# 或 @。', rules_locked: '已經有人登記，不能再改兌換方式和禮品種類數。',
-  day_in_use: '這一天已有登記、兌換或專屬禮品，不能刪除。', gift_in_use: '這個禮品已有人兌換，不能刪除，可以改為停止兌換。', not_found: '找不到這筆資料，請重新整理。',
+  day_in_use: '這一天已有登記、兌換或專屬禮品，不能刪除。', gift_in_use: '這個禮品已有人兌換，不能刪除，可以改為停止兌換。', confirm_name: '名稱不一樣，沒有刪除。', not_found: '找不到這筆資料，請重新整理。',
 };
 async function api(path, method = 'GET', body) {
   const data = await server({ route: 'admin', code: key, path, method, body });
@@ -248,8 +249,8 @@ function form(id, submitText, save, ...children) {
     const target = e.target;
     submit.disabled = true;
     const res = await save(Object.fromEntries(new FormData(target)));
+    if (res.error) message.textContent = res.error; else { delete target.dataset.dirty; await load(); } // 重新讀取完才能再按，避免重複新增
     submit.disabled = false;
-    if (res.error) message.textContent = res.error; else { delete target.dataset.dirty; load(); }
   } }, ...children, el('div', { class: 'actions' }, submit, message));
 }
 async function act(promise) {
@@ -314,6 +315,18 @@ function statsView(c) {
         el('tbody', {}, r.gifts.map((x) => tr(x)), tr(r.total, 'sum'), tr(r.people), tr(r.blocked)))) : el('p', { class: 'note', textContent: '先新增活動日期，這裡就會出現統計。' })),
   ];
 }
+/** 刪除活動：先說明會刪掉什麼；已有人登記時，要輸入活動名稱才能刪。 */
+function removal(c) {
+  const people = c.entries.reduce((n, r) => n + r.n, 0);
+  const card = el('div', { class: 'card' });
+  const ask = () => card.replaceChildren(el('h2', { textContent: `刪除「${c.name}」？` }),
+    el('p', { textContent: `日期、禮品${people ? `、${people.toLocaleString()} 筆登記和所有兌換紀錄` : ''}都會刪除，不能復原${people ? '，領過的帳號也不再會被擋下' : ''}。雲端硬碟的活動資料夾會移到垃圾桶，30 天內可以從那裡還原。` }),
+    form(`delete-${c.id}`, '確定刪除', async (d) => { const res = await api(`campaigns/${c.id}`, 'DELETE', d); if (!res.error) openId = null; return res; }, people > 0 && field(`輸入活動名稱「${c.name}」`, 'confirm', '', { required: true })),
+    el('div', {}, button('text', '取消', idle)));
+  function idle() { card.replaceChildren(el('div', { class: 'actions' }, el('h2', { class: 'grow', textContent: '刪除活動' }), button('danger', '刪除這場活動', ask, 'delete'))); }
+  idle();
+  return card;
+}
 const TABS = {
   stats: ['統計', statsView],
   days: ['日期', (c) => [el('div', { class: 'card' }, el('h2', { textContent: '活動日期' }), el('p', { class: 'note', textContent: '每天都是整日開放，以台灣時間午夜換日。' }),
@@ -323,7 +336,7 @@ const TABS = {
     el('div', { class: 'list' }, c.gifts.map((g) => el('div', { class: 'item gift-row' }, form(`gift-${g.id}`, '儲存', (d) => api(`gifts/${g.id}`, 'PUT', { ...giftData(d), active: !!g.active }), field(g.day_id ? `只有 ${dayText(c.days.find((d) => d.id === g.day_id).date)}` : '每天都能換', 'name', g.name, { required: true, maxLength: 60 }), quotaField(g), g.quota && el('p', { class: 'note', textContent: stockText(c, g) })),
       button('text', g.active ? '停止兌換' : '恢復兌換', () => act(api(`gifts/${g.id}`, 'PUT', { name: g.name, quota: g.quota, active: !g.active }))), iconButton('delete', `刪除 ${g.name}`, () => act(api(`gifts/${g.id}`, 'DELETE')))))),
     form(`new-gift-${c.id}`, '新增禮品', (d) => api(`campaigns/${c.id}/gifts`, 'POST', giftData(d)), el('div', { class: 'grid' }, field('禮品名稱', 'name', '', { required: true, maxLength: 60 }), select('哪一天可以換', 'day_id', '', [['', '每天'], ...c.days.map((d) => [d.id, dayText(d.date)])])), quotaField()))]],
-  rules: ['規則', (c) => [el('div', { class: 'card' }, form(`rules-${c.id}`, '儲存規則', (d) => api(`campaigns/${c.id}`, 'PUT', rules(d)), ruleFields(c)))]],
+  rules: ['設定', (c) => [el('div', { class: 'card' }, form(`rules-${c.id}`, '儲存設定', (d) => api(`campaigns/${c.id}`, 'PUT', rules(d)), ruleFields(c))), removal(c)]],
 };
 
 function campaignView(c) {
@@ -618,7 +631,7 @@ function identify(platform, value = '', crop = null, seen = null) {
   api('ocr', { photo: photos.at(-1) }).then((r) => {
     if (!form.isConnected) return;
     seen = r;
-    reading.textContent = r.ownStory ? '這個畫面只有「你的限時動態」，沒有帳號。請再拍粉絲的個人檔案。' : r.account ? '已填入讀到的帳號，請和照片逐字核對，留意 l、1、0、o、句點和底線。點照片可以放大。' : '照片上讀不到帳號，請直接輸入。';
+    reading.textContent = !r.read ? '文字辨識暫時不能用，請照著照片輸入帳號。' : r.ownStory ? '這個畫面只有「你的限時動態」，沒有帳號。請再拍粉絲的個人檔案。' : r.account ? '已填入讀到的帳號，請和照片逐字核對，留意 l、1、0、o、句點和底線。點照片可以放大。' : '照片上讀不到帳號，請直接輸入。';
     if (r.account && !input.value && select.value === 'ig') input.value = r.account;
   });
 }

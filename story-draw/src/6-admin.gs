@@ -96,6 +96,15 @@ function adminRoute_(req) {
       if (renamed) try { rename_(old); } catch (e) { console.error('rename_failed'); }
       return ok;
     }
+    case 'DELETE campaigns/:id': {
+      const c = get('campaigns');
+      if (uses('entries', (e) => e.campaign_id === id) && String(body.confirm || '').trim() !== c.name) invalid_('confirm_name');
+      if (c.folder_id) try { DriveApp.getFolderById(c.folder_id).setTrashed(true); } catch (e) { console.error('folder_missing'); } // 資料夾可能已被手動刪除
+      ['days', 'gifts', 'entries', 'redemptions', 'log'].forEach((table) => removeAll_(table, (r) => r.campaign_id === id));
+      removeAll_('campaigns', (r) => r.id === id);
+      PropertiesService.getScriptProperties().deleteProperty(CHANGED_ + id);
+      return ok;
+    }
     case 'POST campaigns/:id/days': {
       const campaign = get('campaigns');
       const dates = dateRange_(body.from, body.to || undefined).filter((date) => !uses('days', (d) => d.campaign_id === id && d.date === date));

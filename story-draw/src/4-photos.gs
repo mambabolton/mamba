@@ -20,22 +20,23 @@ function photo_(who, req) {
   const url = DriveApp.getFolderById(place.photos_id).createFile(blob).getUrl();
   return locked_(() => {
     const fresh = entryById_(who, req.id);
+    if (!fresh) return { error: 'not_found' };
     patch_('entries', fresh, { photo: [fresh.photo, url].filter(Boolean).join('\n') });
     touch_(who.campaign.id);
     return { ok: true };
   });
 }
 
-/** 讀出照片上的文字。沒有開啟 Drive 服務或辨識失敗時，改由工作人員輸入。 */
+/** 讀出照片上的文字。沒有開啟 Drive 服務或辨識失敗時，改由工作人員輸入。不可加 ocrLanguage：Google 會拒絕，而且不加也讀得到中文。 */
 function ocr_(who, req) {
   const blob = photoBlob_(req, 'ocr.jpg');
   if (!blob || typeof Drive === 'undefined') return { read: false };
   let id = null;
   try {
-    id = Drive.Files.create({ name: '辨識暫存（會自動刪除）', mimeType: 'application/vnd.google-apps.document' }, blob, { ocrLanguage: 'zh' }).id;
+    id = Drive.Files.create({ name: '辨識暫存（會自動刪除）', mimeType: 'application/vnd.google-apps.document' }, blob).id;
     return Object.assign({ read: true }, readScreen_(DocumentApp.openById(id).getBody().getText(), who.campaign));
   } catch (e) {
-    console.error('ocr_failed', String(e && e.name)); // 不記錄照片或帳號
+    console.error('ocr_failed', String(e && e.message)); // Google 的錯誤說明，不含照片或帳號
     return { read: false };
   } finally {
     if (id) try { Drive.Files.remove(id); } catch (e) { console.error('ocr_cleanup_failed'); }

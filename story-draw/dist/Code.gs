@@ -1,4 +1,4 @@
-// 由 npm run build 產生，請改 src/ 裡的檔案。版本 1.1.1
+// 由 npm run build 產生，請改 src/ 裡的檔案。版本 1.2.0
 
 // 把試算表的每個分頁當成一張資料表。欄位標題用中文，方便直接打開看。
 // 名稱結尾是底線的函式，網頁無法直接呼叫；沒有底線的函式任何人都叫得到，只能有 7-main.gs 裡那幾個。
@@ -70,6 +70,18 @@ function patchAll_(table, test, change) {
 }
 function remove_(table, row) {
   sheet_(table).deleteRow(row._row);
+  delete cache_[table];
+}
+
+/** 一次刪除很多列：把留下的往上排，後面補空白。 */
+function removeAll_(table, test) {
+  const list = rows_(table);
+  const keep = list.filter((row) => !test(row));
+  if (keep.length === list.length) return;
+  const rows = keep.map((row) => cells_(table, row));
+  const height = sheet_(table).getLastRow() - 1;
+  while (rows.length < height) rows.push(columns_(table).map(() => ''));
+  put_(sheet_(table), 2, rows);
   delete cache_[table];
 }
 
@@ -355,22 +367,23 @@ function photo_(who, req) {
   const url = DriveApp.getFolderById(place.photos_id).createFile(blob).getUrl();
   return locked_(() => {
     const fresh = entryById_(who, req.id);
+    if (!fresh) return { error: 'not_found' };
     patch_('entries', fresh, { photo: [fresh.photo, url].filter(Boolean).join('\n') });
     touch_(who.campaign.id);
     return { ok: true };
   });
 }
 
-/** 讀出照片上的文字。沒有開啟 Drive 服務或辨識失敗時，改由工作人員輸入。 */
+/** 讀出照片上的文字。沒有開啟 Drive 服務或辨識失敗時，改由工作人員輸入。不可加 ocrLanguage：Google 會拒絕，而且不加也讀得到中文。 */
 function ocr_(who, req) {
   const blob = photoBlob_(req, 'ocr.jpg');
   if (!blob || typeof Drive === 'undefined') return { read: false };
   let id = null;
   try {
-    id = Drive.Files.create({ name: '辨識暫存（會自動刪除）', mimeType: 'application/vnd.google-apps.document' }, blob, { ocrLanguage: 'zh' }).id;
+    id = Drive.Files.create({ name: '辨識暫存（會自動刪除）', mimeType: 'application/vnd.google-apps.document' }, blob).id;
     return Object.assign({ read: true }, readScreen_(DocumentApp.openById(id).getBody().getText(), who.campaign));
   } catch (e) {
-    console.error('ocr_failed', String(e && e.name)); // 不記錄照片或帳號
+    console.error('ocr_failed', String(e && e.message)); // Google 的錯誤說明，不含照片或帳號
     return { read: false };
   } finally {
     if (id) try { Drive.Files.remove(id); } catch (e) { console.error('ocr_cleanup_failed'); }
@@ -581,6 +594,15 @@ function adminRoute_(req) {
       if (renamed) try { rename_(old); } catch (e) { console.error('rename_failed'); }
       return ok;
     }
+    case 'DELETE campaigns/:id': {
+      const c = get('campaigns');
+      if (uses('entries', (e) => e.campaign_id === id) && String(body.confirm || '').trim() !== c.name) invalid_('confirm_name');
+      if (c.folder_id) try { DriveApp.getFolderById(c.folder_id).setTrashed(true); } catch (e) { console.error('folder_missing'); } // 資料夾可能已被手動刪除
+      ['days', 'gifts', 'entries', 'redemptions', 'log'].forEach((table) => removeAll_(table, (r) => r.campaign_id === id));
+      removeAll_('campaigns', (r) => r.id === id);
+      PropertiesService.getScriptProperties().deleteProperty(CHANGED_ + id);
+      return ok;
+    }
     case 'POST campaigns/:id/days': {
       const campaign = get('campaigns');
       const dates = dateRange_(body.from, body.to || undefined).filter((date) => !uses('days', (d) => d.campaign_id === id && d.date === date));
@@ -617,7 +639,7 @@ function adminRoute_(req) {
 
 // 對外入口。這個檔案裡的函式沒有底線，任何打開網頁的人都能呼叫，所以不可回傳密碼或名單。
 
-const VERSION_ = '1.1.1';
+const VERSION_ = '1.2.0';
 
 /** 網頁。現場畫面與控制後台是同一頁，用按鈕切換。 */
 function doGet() {

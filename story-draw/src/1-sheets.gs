@@ -71,6 +71,18 @@ function remove_(table, row) {
   delete cache_[table];
 }
 
+/** 一次刪除很多列：把留下的往上排，後面補空白。 */
+function removeAll_(table, test) {
+  const list = rows_(table);
+  const keep = list.filter((row) => !test(row));
+  if (keep.length === list.length) return;
+  const rows = keep.map((row) => cells_(table, row));
+  const height = sheet_(table).getLastRow() - 1;
+  while (rows.length < height) rows.push(columns_(table).map(() => ''));
+  put_(sheet_(table), 2, rows);
+  delete cache_[table];
+}
+
 /** 所有寫入都要排隊，一次只處理一筆，才不會兩支手機同時登記同一個帳號或搶到同一份禮品。 */
 function locked_(work) {
   const lock = LockService.getScriptLock();

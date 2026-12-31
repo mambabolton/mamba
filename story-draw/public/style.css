@@ -15,6 +15,7 @@ button:disabled{background:#e3e3e3!important;color:#6b6e6d!important;cursor:defa
 .primary{background:var(--blue);color:var(--on-blue)}
 .tonal{background:var(--tonal);color:var(--on-tonal)}
 .outlined{border:1px solid #747775;color:var(--blue)}
+.danger{border:1px solid var(--error);color:var(--error)}
 .text{color:var(--blue);padding-inline:14px}
 .square{width:48px;padding:0;color:var(--dim)}
 .error{color:var(--error)}.error:empty{display:none}

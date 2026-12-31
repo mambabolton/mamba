@@ -233,6 +233,29 @@ test('管理：日期、規則與刪除的保護', () => {
   assert.equal(admin('DELETE', `days/${c.days[1].id}`).ok, true);
 });
 
+test('刪除活動：有人登記時要輸入名稱，只刪這一場', () => {
+  const other = campaign({ name: '留下的活動' });
+  other.redeem(other.register('stay.fan').entry, '海報');
+  const c = campaign({ name: '要刪的活動' });
+  c.redeem(c.register('drop.fan').entry, '海報');
+  const { folder } = c.files();
+  const last = campaign({ name: '後面的活動' });
+  const drop = (id, body) => admin('DELETE', `campaigns/${id}`, body);
+  assert.equal(drop(c.id, {}).error, 'confirm_name');
+  assert.equal(drop(c.id, { confirm: '留下的活動' }).error, 'confirm_name');
+  assert.equal(c.check('drop.fan').state, 'already_drawn');
+  assert.equal(drop(c.id, { confirm: '要刪的活動' }).ok, true);
+  assert.equal(folder.trashed, true);
+  assert.equal(c.view(), undefined);
+  assert.equal(c.call('me', {}).error, 'bad_campaign');
+  for (const name of ['活動', '日期', '禮品', '登記', '兌換', '紀錄']) assert.ok(!g.table(name).flat().includes('要刪的活動'), name);
+  assert.equal(other.check('stay.fan').state, 'already_drawn');
+  assert.equal(last.register('drop.fan').error, undefined, '刪除後仍能正常新增');
+  assert.equal(last.view().gifts.length, 2);
+  assert.equal(drop(campaign().id).ok, true, '沒有人登記時不用輸入名稱');
+  g.env.sync();
+});
+
 test('到期後清除帳號與照片，只留統計；鎖都有放開', () => {
   const c = campaign({ name: '到期活動', purge_days: 1 });
   const { entry } = c.redeem(c.register('gone.fan').entry, '海報');
