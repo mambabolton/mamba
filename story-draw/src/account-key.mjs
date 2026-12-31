@@ -57,3 +57,17 @@ export function fromHandle(platform, text) {
   if (platform === 'fb') return fbAccount(name);
   return fail('unsupported_site');
 }
+
+/** 把照片上容易認錯的字元合併，例如 l／1／I、0／o、有無句點。相同代表「可能是同一個帳號」。 */
+export function lookalikeKey(accountKey) {
+  return accountKey
+    .toLowerCase()
+    .replace(/[._]/g, '')
+    .replaceAll('rn', 'm')
+    .replaceAll('vv', 'w')
+    .replace(/[1i|]/g, 'l')
+    .replaceAll('0', 'o')
+    .replaceAll('5', 's')
+    .replaceAll('8', 'b')
+    .replaceAll('2', 'z') || accountKey;
+}

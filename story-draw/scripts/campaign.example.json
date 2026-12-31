@@ -1,0 +1,9 @@
+{
+  "name": "測試活動",
+  "starts_at": "2027-01-01T00:00:00+08:00",
+  "ends_at": "2027-12-31T23:59:59+08:00",
+  "purge_after": "2028-01-30T00:00:00+08:00",
+  "official_ig": "demo.artist",
+  "prizes": [{ "name": "簽名海報", "total": 10 }, { "name": "貼紙", "total": 200 }],
+  "staff": [{ "label": "A 櫃台" }, { "label": "B 櫃台" }, { "label": "現場主管", "admin": true }]
+}

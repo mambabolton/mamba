@@ -8,6 +8,7 @@ CREATE TABLE campaigns (
   ends_at      TEXT NOT NULL,
   allow_ig     INTEGER NOT NULL DEFAULT 1 CHECK (allow_ig IN (0, 1)),
   allow_fb     INTEGER NOT NULL DEFAULT 1 CHECK (allow_fb IN (0, 1)),
+  official_ig  TEXT,                     -- 粉絲必須標註的帳號；掃到它時不可當成粉絲
   purge_after  TEXT NOT NULL,            -- 此時間後清除帳號名稱
   purged_at    TEXT,
   CHECK (ends_at > starts_at),
@@ -32,6 +33,7 @@ CREATE TABLE staff (
   active       INTEGER NOT NULL DEFAULT 1 CHECK (active IN (0, 1)),
   UNIQUE (id, campaign_id)
 );
+CREATE UNIQUE INDEX staff_by_code ON staff (code_hash);
 
 CREATE TABLE entries (
   id              TEXT PRIMARY KEY,
@@ -39,8 +41,9 @@ CREATE TABLE entries (
   campaign_id     TEXT NOT NULL REFERENCES campaigns(id),
   platform        TEXT NOT NULL CHECK (platform IN ('ig', 'fb')),
   account_key     TEXT NOT NULL CHECK (length(account_key) > 0),
+  lookalike_key   TEXT NOT NULL,         -- 把易認錯的字元合併後的代碼，用來提醒相似帳號
   display_handle  TEXT,                  -- 給工作人員看的名稱，清除個資時設為 NULL
-  capture_method  TEXT NOT NULL CHECK (capture_method IN ('qr', 'ocr', 'manual')),
+  capture_method  TEXT NOT NULL CHECK (capture_method IN ('photo', 'manual')),
   share_checked   INTEGER NOT NULL CHECK (share_checked = 1), -- 必須先確認限動或貼文
   status          TEXT NOT NULL DEFAULT 'registered'
                   CHECK (status IN ('registered', 'completed', 'voided')),
@@ -63,6 +66,15 @@ CREATE TABLE entries (
 CREATE UNIQUE INDEX one_draw_per_account
   ON entries (campaign_id, platform, account_key)
   WHERE status <> 'voided';
+
+CREATE INDEX lookalike_accounts ON entries (campaign_id, platform, lookalike_key);
+
+-- 完成抽獎時同步扣庫存；庫存不足時整筆操作失敗。
+CREATE TRIGGER take_prize AFTER UPDATE OF status ON entries
+WHEN OLD.status = 'registered' AND NEW.status = 'completed' AND NEW.prize_id IS NOT NULL
+BEGIN
+  UPDATE prizes SET remaining = remaining - 1 WHERE id = NEW.prize_id;
+END;
 
 CREATE TABLE audit_log (
   id           INTEGER PRIMARY KEY AUTOINCREMENT,
