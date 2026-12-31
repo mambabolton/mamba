@@ -61,6 +61,10 @@ try {
   await m.screenshot({ path: join(dir, '8-empty.png') });
   await m.click('button:has-text("建立活動")');
   await m.fill('[name=name]', '新專輯簽唱會');
+  assert(await m.isHidden('[name=official_ig]') && await m.isHidden('[name=share_rule]'), '沒勾選時不用填');
+  await m.click('text=要加上標籤');
+  assert(await m.isHidden('[name=share_rule]'), '只要標籤時，不用選擇一或都要');
+  await m.click('text=要標註 IG 帳號');
   await m.fill('[name=official_ig]', '@demo.artist');
   await m.fill('[name=hashtag]', '#新專輯Live');
   await m.check('[name=share_rule][value=all]');
@@ -80,6 +84,11 @@ try {
   await go('禮品');
   for (const [i, name] of ['簽名海報', '貼紙', '手燈'].entries()) {
     await m.fill('#panel-gifts form[id^=new-gift] [name=name]', name);
+    const quota = { 簽名海報: '5', 貼紙: '1' }[name];
+    if (quota) {
+      await m.click('#panel-gifts form[id^=new-gift] >> text=限量兌換');
+      await m.fill('#panel-gifts form[id^=new-gift] [name=quota]', quota);
+    }
     await m.click('button:text-is("新增禮品")');
     await m.waitForFunction((n) => document.querySelectorAll('.gift-row').length === n, i + 1);
   }
@@ -107,6 +116,9 @@ try {
   await a.check('.check input');
   await a.click(SUBMIT);
   await a.waitForSelector('#sheet h2:text-is("點選禮品")');
+  await a.waitForSelector('.gift.low:has-text("只剩 5 份")');
+  await a.waitForSelector('.gift.last:has-text("只剩 1 份")');
+  await snap(a, '3a-gifts-left');
   await a.click('.gift:has-text("簽名海報")');
   await snap(a, '3-gifts');
   await a.click('.gift.armed');
@@ -123,6 +135,15 @@ try {
   await a.waitForSelector('#sheet h2:text-is("兌換完成")');
   assert.equal(await a.locator('.used').count(), 2, '不會換到第三種');
   await a.click('text=下一位');
+
+  await shoot(a, story('late.fan'), '可以領');
+  await a.check('.check input');
+  await a.click(SUBMIT);
+  await a.waitForSelector('.gift:disabled:has-text("貼紙"):has-text("已換完")');
+  await snap(a, '3c-sold-out');
+  await a.click('text=未中獎／不兌換');
+  await a.click('text=下一位');
+  await a.waitForSelector('#low:has-text("貼紙已換完")');
 
   await shoot(b, story('some.fan_01'), '已經領過');
   await snap(b, '4-duplicate');

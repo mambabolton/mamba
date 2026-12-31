@@ -19,6 +19,7 @@
     <label class="field">登入代碼
       <input id="code" autocomplete="off" autocapitalize="characters" spellcheck="false" required minlength="8">
     </label>
+    <p class="note">每位工作人員一組，由活動負責人在管理頁的「工作人員」產生後給你。</p>
     <p id="login-error" class="error" role="alert"></p>
     <button class="primary">開始</button>
   </form>
@@ -29,6 +30,7 @@
     <div><strong id="campaign"></strong><span id="counter"></span></div>
     <div id="stats" aria-live="polite"></div>
   </header>
+  <p id="low" role="status" hidden></p>
   <div id="viewer">
     <video id="video" playsinline muted></video>
     <div id="frame" aria-hidden="true"><span>帳號要在這一格</span></div>

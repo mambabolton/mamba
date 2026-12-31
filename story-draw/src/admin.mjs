@@ -43,6 +43,7 @@ export async function admin(request, env, pathname, now) {
     const v = String(body?.hashtag ?? '').normalize('NFKC').trim().replace(/^#/, '');
     return !v ? null : /^[^\s#@]{1,100}$/.test(v) ? v : invalid('bad_hashtag');
   };
+  const quota = () => (body?.quota == null ? null : whole(body.quota, 1, 1_000_000));
   const oneOf = (v, options) => (options.includes(v) ? v : invalid('bad_choice'));
   const campaignFields = () => [
     text(body?.name), handle(), hashtag(), oneOf(body?.share_rule, ['any', 'all']), oneOf(body?.limit_per, ['campaign', 'day']),
@@ -55,7 +56,7 @@ export async function admin(request, env, pathname, now) {
         const [campaigns, days, gifts, staff, redeemed, entries, blocked] = await Promise.all([
           all('SELECT id, name, official_ig, hashtag, share_rule, limit_per, max_gifts, allow_fb, purge_days, purged_at FROM campaigns ORDER BY created_at DESC'),
           all('SELECT id, campaign_id, date FROM campaign_days ORDER BY date'),
-          all('SELECT id, campaign_id, day_id, name, active FROM gifts ORDER BY name'),
+          all('SELECT id, campaign_id, day_id, name, quota, active FROM gifts ORDER BY name'),
           all('SELECT id, campaign_id, label, active FROM staff ORDER BY label'),
           all('SELECT campaign_id, gift_id, day_id, count(*) AS n FROM redemptions WHERE undone_at IS NULL GROUP BY campaign_id, gift_id, day_id'),
           all("SELECT campaign_id, day_id, count(*) AS n FROM entries WHERE status <> 'voided' GROUP BY campaign_id, day_id"),
@@ -95,12 +96,12 @@ export async function admin(request, env, pathname, now) {
         await exists('campaigns');
         const day = body?.day_id || null;
         if (day && !(await first('SELECT 1 AS x FROM campaign_days WHERE id = ? AND campaign_id = ?', day, id))) invalid('not_found');
-        await run('INSERT INTO gifts (id, campaign_id, day_id, name) VALUES (?, ?, ?, ?)', crypto.randomUUID(), id, day, text(body?.name));
+        await run('INSERT INTO gifts (id, campaign_id, day_id, name, quota) VALUES (?, ?, ?, ?, ?)', crypto.randomUUID(), id, day, text(body?.name), quota());
         return json({ ok: true }, 201);
       }
       case 'PUT gifts/:id': {
         await exists('gifts');
-        await run('UPDATE gifts SET name = ?, active = ? WHERE id = ?', text(body?.name), body?.active === false ? 0 : 1, id);
+        await run('UPDATE gifts SET name = ?, quota = ?, active = ? WHERE id = ?', text(body?.name), quota(), body?.active === false ? 0 : 1, id);
         return json({ ok: true });
       }
       case 'DELETE gifts/:id': {

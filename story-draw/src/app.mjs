@@ -152,7 +152,7 @@ export function createApp({ recognize, now = () => new Date() }) {
       ]);
     } catch (e) {
       const message = String(e?.message);
-      const reason = /entry_closed/.test(message) ? 'entry_closed' : /UNIQUE/.test(message) ? 'already_redeemed' : null;
+      const reason = /entry_closed/.test(message) ? 'entry_closed' : /sold_out/.test(message) ? 'sold_out' : /UNIQUE/.test(message) ? 'already_redeemed' : null;
       if (!reason) throw e;
       return error(reason, 409, { entry: await getEntry(db, staff, id) });
     }
@@ -189,15 +189,14 @@ export function createApp({ recognize, now = () => new Date() }) {
   }
 
   async function me(db, staff) {
-    const [gifts, counts, redeemed] = await db.batch([
-      db.prepare('SELECT id, name FROM gifts WHERE campaign_id = ? AND active = 1 AND (day_id IS NULL OR day_id = ?) ORDER BY name').bind(staff.campaign_id, staff.day_id),
-      db.prepare("SELECT count(*) AS n FROM entries WHERE campaign_id = ? AND day_id = ? AND status <> 'voided'").bind(staff.campaign_id, staff.day_id),
-      db.prepare('SELECT count(*) AS n FROM redemptions WHERE campaign_id = ? AND day_id = ? AND undone_at IS NULL').bind(staff.campaign_id, staff.day_id),
+    const [gifts, day] = await db.batch([
+      db.prepare('SELECT id, name, max(0, quota - redeemed) AS remaining FROM gifts WHERE campaign_id = ? AND active = 1 AND (day_id IS NULL OR day_id = ?) ORDER BY name').bind(staff.campaign_id, staff.day_id),
+      db.prepare('SELECT entered, redeemed FROM campaign_days WHERE id = ?').bind(staff.day_id),
     ]);
     return json({
       campaign: staff.campaign_name, day: staff.day, counter: staff.label, allowFb: !!staff.allow_fb, maxGifts: staff.max_gifts,
       share: { rule: staff.share_rule, need: [staff.official_ig && `@${staff.official_ig}`, staff.hashtag && `#${staff.hashtag}`].filter(Boolean) },
-      gifts: gifts.results, stats: { today: counts.results[0].n, redeemed: redeemed.results[0].n },
+      gifts: gifts.results, stats: { today: day.results[0]?.entered ?? 0, redeemed: day.results[0]?.redeemed ?? 0 },
     });
   }
 

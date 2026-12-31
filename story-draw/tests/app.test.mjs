@@ -202,6 +202,37 @@ test('統計以兌換當天計算，復原的不算', async () => {
   const n = (gift, day) => v.redeemed.find((r) => r.gift_id === c.giftId[gift] && r.day_id === c.days[day].id)?.n ?? 0;
   assert.deepEqual([n('海報', 0), n('海報', 1), n('貼紙', 0), n('貼紙', 1)], [1, 0, 0, 1]);
   assert.deepEqual(v.entries.map((e) => e.n), [2]);
+  // 手機上的計數由資料庫觸發器維護，要和逐筆統計一致。
+  const stats = async () => (await call('/api/me', undefined, c.A)).stats;
+  assert.deepEqual(await stats(), { today: 0, redeemed: 1 });
+  clock = DAY1;
+  assert.deepEqual(await stats(), { today: 2, redeemed: 1 });
+  await call(`/api/entries/${other.entry.id}/void`, { reason: '測試' }, c.A);
+  assert.deepEqual(await stats(), { today: 1, redeemed: 1 });
+});
+
+test('限量禮品：同時搶最後一份只有一人成功，復原或加量後可再換', async () => {
+  const c = await campaign({ max_gifts: 2 });
+  const poster = `gifts/${c.giftId['海報']}`;
+  const left = async () => (await call('/api/me', undefined, c.B)).gifts.find((g) => g.name === '海報').remaining;
+  assert.equal(await left(), null, '預設不限量');
+  assert.equal((await admin(poster, { name: '海報', quota: 0 }, 'PUT')).error, 'bad_number');
+  await admin(poster, { name: '海報', quota: 1 }, 'PUT');
+  assert.equal(await left(), 1);
+  const fans = [];
+  for (const f of ['q.one', 'q.two', 'q.three']) fans.push((await c.register(f)).entry);
+  const results = await Promise.all(fans.map((e, i) => c.redeem(e, '海報', i % 2 ? c.B : c.A)));
+  assert.deepEqual(results.map((r) => r.error ?? 'ok').sort(), ['ok', 'sold_out', 'sold_out']);
+  assert.equal(await left(), 0);
+  const loser = fans[results.findIndex((r) => r.error)];
+  assert.equal((await c.redeem(loser, '貼紙')).status, 200, '仍可換不限量的禮品');
+  await call(`/api/redemptions/${results.find((r) => !r.error).entry.redeemed[0].id}/undo`, {}, c.A);
+  assert.equal(await left(), 1);
+  await admin(poster, { name: '海報', quota: 8 }, 'PUT');
+  assert.equal(await left(), 8);
+  assert.equal((await c.redeem(loser, '海報')).status, 200);
+  await admin(poster, { name: '海報', quota: null }, 'PUT');
+  assert.equal(await left(), null);
 });
 
 test('管理：密碼、日期與規則的保護', async () => {

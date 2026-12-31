@@ -2,7 +2,7 @@
 
 - 從／給：Claude → Codex
 - 狀態：待開始，需 Mamba 驗收並同意發佈，且完成帳號設定
-- 對應版本：0.4.0，以 PR 1 併入 `main` 後的 commit 為準
+- 對應版本：0.5.0，以 PR 1 併入 `main` 後的 commit 為準
 
 ## 事前需要（由 Mamba 提供，直接在各服務設定，不要貼在對話或檔案裡）
 
@@ -18,7 +18,7 @@
 4. `npx wrangler secret put ANTHROPIC_API_KEY`（Mamba 同意使用付費辨識後才設定；未設定時，工作人員仍可手動輸入帳號）
 5. `npx wrangler secret put ADMIN_KEY`（由 Mamba 自訂，至少 16 個字；不要用容易猜的字）
 6. `npx wrangler deploy --var GIT_COMMIT:$(git rev-parse HEAD)`
-7. 在 `/admin.html` 建立兩天的測試活動、兩種禮品、兩個櫃台
+7. 在 `/admin.html` 建立兩天的測試活動、兩種禮品（一種限量 2 份）、兩個櫃台
 
 ## 完成條件
 

@@ -20,6 +20,8 @@ CREATE TABLE campaign_days (
   id           TEXT PRIMARY KEY,
   campaign_id  TEXT NOT NULL REFERENCES campaigns(id),
   date         TEXT NOT NULL CHECK (date GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]'), -- 台灣日期，整日開放
+  entered      INTEGER NOT NULL DEFAULT 0, -- 當天有效登記數，由觸發器維護，手機定時更新時不必重數整場紀錄
+  redeemed     INTEGER NOT NULL DEFAULT 0, -- 當天有效兌換數，同上
   UNIQUE (campaign_id, date),
   UNIQUE (id, campaign_id)
 );
@@ -29,6 +31,8 @@ CREATE TABLE gifts (
   campaign_id  TEXT NOT NULL REFERENCES campaigns(id),
   day_id       TEXT,                     -- NULL 代表每一天都能換
   name         TEXT NOT NULL,
+  quota        INTEGER CHECK (quota BETWEEN 1 AND 1000000), -- 限量幾份，NULL 代表不限量
+  redeemed     INTEGER NOT NULL DEFAULT 0, -- 已兌換份數，由觸發器維護
   active       INTEGER NOT NULL DEFAULT 1 CHECK (active IN (0, 1)),
   FOREIGN KEY (day_id, campaign_id) REFERENCES campaign_days(id, campaign_id),
   UNIQUE (id, campaign_id)
@@ -108,8 +112,17 @@ BEGIN
   SELECT RAISE(ABORT, 'entry_closed');
 END;
 
+-- 限量禮品換完就擋下；兩支手機同時搶最後一份時，只有一筆會成功。
+CREATE TRIGGER redeem_quota BEFORE INSERT ON redemptions
+WHEN (SELECT redeemed >= quota FROM gifts WHERE id = NEW.gift_id)
+BEGIN
+  SELECT RAISE(ABORT, 'sold_out');
+END;
+
 CREATE TRIGGER redeem_apply AFTER INSERT ON redemptions
 BEGIN
+  UPDATE gifts SET redeemed = redeemed + 1 WHERE id = NEW.gift_id;
+  UPDATE campaign_days SET redeemed = redeemed + 1 WHERE id = NEW.day_id;
   UPDATE entries SET status = 'completed', completed_at = NEW.redeemed_at
   WHERE id = NEW.entry_id
     AND (SELECT count(*) FROM redemptions WHERE entry_id = NEW.entry_id AND undone_at IS NULL)
@@ -119,7 +132,20 @@ END;
 CREATE TRIGGER redeem_undo AFTER UPDATE OF undone_at ON redemptions
 WHEN OLD.undone_at IS NULL AND NEW.undone_at IS NOT NULL
 BEGIN
+  UPDATE gifts SET redeemed = redeemed - 1 WHERE id = NEW.gift_id;
+  UPDATE campaign_days SET redeemed = redeemed - 1 WHERE id = NEW.day_id;
   UPDATE entries SET status = 'registered', completed_at = NULL WHERE id = NEW.entry_id AND status = 'completed';
+END;
+
+CREATE TRIGGER entry_count AFTER INSERT ON entries
+BEGIN
+  UPDATE campaign_days SET entered = entered + 1 WHERE id = NEW.day_id;
+END;
+
+CREATE TRIGGER entry_uncount AFTER UPDATE OF status ON entries
+WHEN OLD.status <> 'voided' AND NEW.status = 'voided'
+BEGIN
+  UPDATE campaign_days SET entered = entered - 1 WHERE id = NEW.day_id;
 END;
 
 CREATE TABLE audit_log (

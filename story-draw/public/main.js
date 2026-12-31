@@ -6,6 +6,9 @@ let code = sessionStorage.getItem('code') ?? '';
 let info = null;
 let stream = null;
 let busy = false;
+let onRefresh = null; // 選禮品的畫面開著時，用來更新剩餘份數
+const LOW = 5; // 剩 5 份以下提醒，剩 2 份以下加強提醒
+const VERY_LOW = 2;
 let shareSeen = false; // 粉絲已出示限動，第二張只補拍帳號時沿用
 
 const MESSAGES = {
@@ -15,6 +18,7 @@ const MESSAGES = {
   already_redeemed: '這個禮品剛才已經換過了。',
   entry_closed: '這個帳號的兌換已經結束。',
   unknown_gift: '這個禮品今天不能兌換。',
+  sold_out: '這個禮品剛剛換完了，請選擇其他禮品。',
   undo_first: '請先復原已兌換的禮品，再作廢登記。',
   campaign_not_open: '今天不是活動日。',
   platform_mismatch: '網址和選擇的平台不一致。',
@@ -47,12 +51,13 @@ const verdict = (tone, title, text) => el('div', { class: `verdict ${tone}`, rol
 const STYLE = { quiet: 'text', tonal: 'tonal' };
 const button = (textContent, onclick, cls) => el('button', { type: 'button', class: STYLE[cls] ?? 'primary', textContent, onclick });
 function show(...nodes) {
+  onRefresh = null;
   sheet.replaceChildren(el('div', { class: 'body' }, ...nodes));
   if (!sheet.open) sheet.showModal();
   sheet.scrollTop = 0;
 }
 const next = () => { shareSeen = false; back(); };
-function back() { sheet.close(); hint(); refresh(); }
+function back() { onRefresh = null; sheet.close(); hint(); refresh(); }
 function hint() { $('hint').textContent = shareSeen ? '限動已看過，現在拍粉絲的個人檔案頁' : '把粉絲的整個手機畫面放進框內'; }
 sheet.addEventListener('cancel', (e) => e.preventDefault()); // 避免誤觸返回而漏掉登記
 
@@ -67,11 +72,15 @@ async function refresh() {
   $('campaign').textContent = data.campaign;
   $('counter').textContent = `${data.day ? dayText(data.day) : '今天不是活動日'}，${data.counter}`;
   $('stats').textContent = `今日登記 ${data.stats.today}\n今日兌換 ${data.stats.redeemed}`;
+  const low = data.gifts.filter((g) => g.remaining !== null && g.remaining <= LOW);
+  $('low').hidden = !low.length;
+  $('low').textContent = low.map((g) => `${g.name}${g.remaining ? `剩 ${g.remaining} 份` : '已換完'}`).join('，');
+  onRefresh?.();
   return data;
 }
 
-// 其他工作人員兌換後，人數每 15 秒更新一次。
-setInterval(() => { if (code && !document.hidden && !$('scan').hidden && !sheet.open) refresh(); }, 15_000);
+// 其他工作人員兌換後，人數與剩餘份數每 15 秒更新一次，選禮品的畫面開著時也會更新。
+setInterval(() => { if (code && !document.hidden && !$('scan').hidden) refresh(); }, 15_000);
 
 async function startCamera() {
   if (stream?.active) return;
@@ -233,24 +242,39 @@ $('manual').addEventListener('click', () => manualForm(info.allowFb ? 'fb' : 'ig
 const redeemedList = (entry) => entry.redeemed.map((g) => el('p', { class: 'used' }, icon('check_circle'), el('span', {}, el('b', { textContent: g.name }), `已兌換，${time(g.redeemed_at)}，${g.counter}`)));
 
 /** 兌換券：點禮品、再按一次確認，就標記為已兌換。 */
-function coupon(entry, notice = '') {
+async function coupon(entry, notice = '') {
+  await refresh(); // 先取得最新的剩餘份數；取不到也沒關係，最後由資料庫把關
+  if (!code) return;
   const used = new Set(entry.redeemed.map((g) => g.gift_id));
   const handle = el('p', { class: 'handle', textContent: entry.display_handle });
   if (entry.status === 'completed') {
     return show(verdict('go', '兌換完成', entry.redeemed.length ? '' : '沒有兌換禮品'), handle, ...redeemedList(entry), button('下一位', next), corrections(entry));
   }
   const message = el('p', { class: 'error', role: 'alert', textContent: notice });
-  const label = (tile, armed) => { tile.classList.toggle('armed', armed); tile.lastChild.textContent = armed ? '再按一次，標記為已兌換' : '點選兌換'; };
+  const label = (tile, armed) => {
+    const left = info.gifts.find((g) => g.id === tile.dataset.id)?.remaining ?? null;
+    tile.disabled = left === 0;
+    tile.classList.toggle('armed', armed && left !== 0);
+    tile.classList.toggle('low', left !== null && left <= LOW && left > VERY_LOW);
+    tile.classList.toggle('last', left !== null && left <= VERY_LOW && left > 0);
+    const stock = left === null ? '' : left === 0 ? '已換完' : left <= LOW ? `只剩 ${left} 份` : `剩 ${left} 份`;
+    tile.lastChild.textContent = [stock, left !== 0 && (armed ? '再按一次，標記為已兌換' : '點選兌換')].filter(Boolean).join('，');
+  };
+  let sending = false;
   const tiles = info.gifts.filter((g) => !used.has(g.id)).map((g) => {
     const requestId = crypto.randomUUID(); // 同一個 request_id 可安全重送
-    const tile = el('button', { type: 'button', class: 'gift' }, icon('redeem'), el('b', { textContent: g.name }), el('span', { textContent: '點選兌換' }));
+    const tile = el('button', { type: 'button', class: 'gift' }, icon('redeem'), el('b', { textContent: g.name }), el('span'));
+    tile.dataset.id = g.id;
+    label(tile, false);
     tile.addEventListener('click', async () => {
       if (!tile.classList.contains('armed')) { for (const t of tiles) label(t, t === tile); return; }
+      sending = true;
       for (const t of tiles) t.disabled = true;
       const res = await api(`/api/entries/${entry.id}/redeem`, { body: { gift_id: g.id, request_id: requestId } });
       if (res.entry) return coupon(res.entry, res.error ? say(res.error) : '');
       message.textContent = say(res.error);
-      for (const t of tiles) t.disabled = false;
+      sending = false;
+      for (const t of tiles) label(t, false);
     });
     return tile;
   });
@@ -264,6 +288,7 @@ function coupon(entry, notice = '') {
   show(verdict('go', '點選禮品', info.maxGifts > 1 ? `還可以換 ${info.maxGifts - entry.redeemed.length} 種` : ''), handle, message,
     ...redeemedList(entry), tiles.length ? el('div', { class: 'gifts' }, tiles) : el('p', { class: 'note', textContent: '今天沒有其他可以兌換的禮品。' }),
     entry.redeemed.length > 0 && button('先到這裡，之後再換', next), finish, corrections(entry));
+  onRefresh = () => { if (!sending) for (const t of tiles) label(t, t.classList.contains('armed')); };
 }
 
 /** 按錯時的更正功能。 */

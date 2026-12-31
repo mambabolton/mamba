@@ -28,6 +28,15 @@ const button = (cls, text, onclick, name) => el('button', { type: 'button', clas
 const iconButton = (name, label, onclick) => { const b = el('button', { type: 'button', class: 'square', title: label, onclick }, icon(name)); b.setAttribute('aria-label', label); return b; };
 const field = (label, name, value = '', props = {}) => el('label', { class: 'field' }, label, el('input', { name, value, autocomplete: 'off', ...props }));
 const select = (label, name, value, options) => { const s = el('select', { name }, options.map(([v, t]) => el('option', { value: v, textContent: t }))); s.value = value; return el('label', { class: 'field' }, label, s); };
+/** 勾選後才出現並必填的欄位；沒勾選時不會送出，等於不設定。 */
+function optional(text, input) {
+  const control = input.querySelector('input');
+  const box = el('input', { type: 'checkbox', checked: control.value !== '' });
+  const sync = () => { input.hidden = control.disabled = !box.checked; control.required = box.checked; };
+  box.addEventListener('change', () => { sync(); if (box.checked) control.focus(); });
+  sync();
+  return el('div', { class: 'toggle' }, el('label', { class: 'check' }, box, el('span', { textContent: text })), input);
+}
 const choice = (legend, name, value, options) => el('fieldset', { class: 'choice' }, el('legend', { textContent: legend }),
   options.map(([v, title, note]) => el('label', {}, el('input', { type: 'radio', name, value: v, checked: v === value }), el('b', { textContent: title }), el('span', { textContent: note }))));
 
@@ -53,11 +62,23 @@ async function act(promise) {
 }
 
 const rules = (d) => ({ ...d, max_gifts: Number(d.max_gifts), allow_fb: d.allow_fb === '1', purge_days: Number(d.purge_days) });
+/** 帳號與標籤分開勾選；兩個都勾時才需要選「擇一」或「都要」。 */
+function shareFields(c) {
+  const ig = optional('要標註 IG 帳號', field('IG 帳號', 'official_ig', c.official_ig ?? '', { autocapitalize: 'none', placeholder: '@帳號' }));
+  const tag = optional('要加上標籤', field('標籤', 'hashtag', c.hashtag ? `#${c.hashtag}` : '', { placeholder: '#標籤' }));
+  const rule = choice('兩個都勾選時', 'share_rule', c.share_rule ?? 'any', [['any', '擇一就可以', '有標註帳號，或有加標籤'], ['all', '兩種都要', '標註帳號，也要加標籤']]);
+  const boxes = [ig, tag].map((x) => x.querySelector('[type=checkbox]'));
+  const sync = () => { rule.hidden = !boxes.every((b) => b.checked); };
+  boxes.forEach((b) => b.addEventListener('change', sync));
+  sync();
+  return [el('div', { class: 'grid' }, ig, tag), rule];
+}
+const quotaField = (g = {}) => optional('限量兌換', field('限量幾份', 'quota', g.quota ?? '', { type: 'number', min: 1, max: 1_000_000 }));
+const giftData = (d) => ({ ...d, quota: d.quota ? Number(d.quota) : null });
 const ruleFields = (c = {}) => [
   field('活動名稱', 'name', c.name, { required: true, maxLength: 60 }),
   el('h3', { textContent: '粉絲要怎麼分享' }),
-  el('div', { class: 'grid' }, field('必須標註的 IG 帳號', 'official_ig', c.official_ig ?? '', { autocapitalize: 'none', placeholder: '@帳號，可留空' }), field('必須加上的標籤', 'hashtag', c.hashtag ? `#${c.hashtag}` : '', { placeholder: '#標籤，可留空' })),
-  choice('帳號和標籤都有填時', 'share_rule', c.share_rule ?? 'any', [['any', '擇一就可以', '有標註帳號，或有加標籤'], ['all', '兩種都要', '標註帳號，也要加標籤']]),
+  ...shareFields(c),
   el('h3', { textContent: '兌換規則' }),
   choice('多天活動的兌換方式', 'limit_per', c.limit_per ?? 'campaign', [['campaign', '多日單次兌換', '整個活動期間，每個帳號只能領一次'], ['day', '分日多次兌換', '每個帳號每天都可以再領一次']]),
   el('div', { class: 'grid' }, field('每次可換幾種禮品', 'max_gifts', c.max_gifts ?? 1, { type: 'number', min: 1, max: 50, required: true }),
@@ -78,6 +99,10 @@ function report(c) {
     blocked: row('擋下重複', c.blocked, (r, d) => r.date === d.date),
   };
 }
+const stockText = (c, g) => {
+  const used = c.redeemed.filter((r) => r.gift_id === g.id).reduce((n, r) => n + r.n, 0);
+  return `已換 ${used.toLocaleString()} 份，${used < g.quota ? `還剩 ${(g.quota - used).toLocaleString()} 份` : '已換完'}`;
+};
 function download(c) {
   const r = report(c);
   // 開頭是公式符號的名稱加上單引號，避免試算表把它當成公式執行。
@@ -106,9 +131,9 @@ const TABS = {
     el('div', { class: 'list' }, c.days.map((d) => el('div', { class: 'item day' }, el('span', {}, dayText(d.date), ' ', d.date === today && el('span', { class: 'chip now', textContent: '今天' })), iconButton('delete', `刪除 ${dayText(d.date)}`, () => act(api(`days/${d.id}`, 'DELETE')))))),
     form(`new-day-${c.id}`, '新增日期', (d) => api(`campaigns/${c.id}/days`, 'POST', d), el('div', { class: 'grid' }, field('開始日期', 'from', '', { type: 'date', required: true }), field('結束日期（只有一天可不填）', 'to', '', { type: 'date' }))))]],
   gifts: ['禮品', (c) => [el('div', { class: 'card' }, el('h2', { textContent: '禮品' }),
-    el('div', { class: 'list' }, c.gifts.map((g) => el('div', { class: 'item gift-row' }, form(`gift-${g.id}`, '儲存', (d) => api(`gifts/${g.id}`, 'PUT', { name: d.name, active: !!g.active }), field(g.day_id ? `只有 ${dayText(c.days.find((d) => d.id === g.day_id).date)}` : '每天都能換', 'name', g.name, { required: true, maxLength: 60 })),
-      button('text', g.active ? '停止兌換' : '恢復兌換', () => act(api(`gifts/${g.id}`, 'PUT', { name: g.name, active: !g.active }))), iconButton('delete', `刪除 ${g.name}`, () => act(api(`gifts/${g.id}`, 'DELETE')))))),
-    form(`new-gift-${c.id}`, '新增禮品', (d) => api(`campaigns/${c.id}/gifts`, 'POST', d), el('div', { class: 'grid' }, field('禮品名稱', 'name', '', { required: true, maxLength: 60 }), select('哪一天可以換', 'day_id', '', [['', '每天'], ...c.days.map((d) => [d.id, dayText(d.date)])]))))]],
+    el('div', { class: 'list' }, c.gifts.map((g) => el('div', { class: 'item gift-row' }, form(`gift-${g.id}`, '儲存', (d) => api(`gifts/${g.id}`, 'PUT', { ...giftData(d), active: !!g.active }), field(g.day_id ? `只有 ${dayText(c.days.find((d) => d.id === g.day_id).date)}` : '每天都能換', 'name', g.name, { required: true, maxLength: 60 }), quotaField(g), g.quota && el('p', { class: 'note', textContent: stockText(c, g) })),
+      button('text', g.active ? '停止兌換' : '恢復兌換', () => act(api(`gifts/${g.id}`, 'PUT', { name: g.name, quota: g.quota, active: !g.active }))), iconButton('delete', `刪除 ${g.name}`, () => act(api(`gifts/${g.id}`, 'DELETE')))))),
+    form(`new-gift-${c.id}`, '新增禮品', (d) => api(`campaigns/${c.id}/gifts`, 'POST', giftData(d)), el('div', { class: 'grid' }, field('禮品名稱', 'name', '', { required: true, maxLength: 60 }), select('哪一天可以換', 'day_id', '', [['', '每天'], ...c.days.map((d) => [d.id, dayText(d.date)])])), quotaField()))]],
   staff: ['工作人員', (c) => [el('div', { class: 'card' }, el('h2', { textContent: '工作人員' }), el('p', { class: 'note', textContent: '每個人用自己的代碼登入，權限都相同。' }),
     freshCode && el('p', { class: 'newcode', role: 'status' }, `${freshCode.label}的登入代碼，只會顯示這一次：`, el('b', { textContent: freshCode.code })),
     el('div', { class: 'list' }, c.staff.map((s) => el('div', { class: 'item' }, el('span', { textContent: s.label }), s.active ? button('text', '停用', () => act(api(`staff/${s.id}/disable`, 'POST', {}))) : el('span', { class: 'note', textContent: '已停用' })))),
@@ -165,12 +190,15 @@ async function load() {
   sessionStorage.setItem('admin', key);
   ({ campaigns, today } = data);
   const y = scrollY;
-  const unsaved = [...root.querySelectorAll('form[data-dirty]')].map((f) => [f.id, [...new FormData(f)]]);
+  const unsaved = [...root.querySelectorAll('form[data-dirty]')].map((f) => [f.id, [...f.elements].map((x) => [x.value, x.checked])]);
   render();
   for (const [id, values] of unsaved) {
     const f = document.getElementById(id);
     if (!f) continue;
-    for (const [name, value] of values) f.elements[name].value = value;
+    values.forEach(([value, checked], i) => {
+      const x = f.elements[i];
+      if (x.type === 'checkbox' || x.type === 'radio') { x.checked = checked; x.dispatchEvent(new Event('change')); } else if (x.matches('input, select')) x.value = value;
+    });
     f.dataset.dirty = '1';
   }
   scrollTo(0, y);
