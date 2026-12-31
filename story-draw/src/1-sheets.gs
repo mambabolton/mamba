@@ -1,17 +1,16 @@
 // 把試算表的每個分頁當成一張資料表。欄位標題用中文，方便直接打開看。
-// 名稱結尾是底線的函式，網頁無法直接呼叫；沒有底線的函式任何人都叫得到，只能有 main.gs 裡那幾個。
+// 名稱結尾是底線的函式，網頁無法直接呼叫；沒有底線的函式任何人都叫得到，只能有 7-main.gs 裡那幾個。
+// 這份總表放所有活動的資料，程式也綁在這裡；給人看的是每場活動資料夾裡的試算表（見 5-activity.gs）。
 
 const TABLES_ = {
-  campaigns: ['活動', { name: '活動名稱', official_ig: 'IG 帳號', hashtag: '標籤', share_rule: '分享條件', limit_per: '兌換方式', max_gifts: '每次可換幾種', allow_fb: '開放 FB', purge_days: '結束後幾天刪除帳號', purged_at: '帳號刪除時間', created_at: '建立時間', folder_id: '照片資料夾編號', id: '編號' }],
+  campaigns: ['活動', { name: '活動名稱', official_ig: 'IG 帳號', hashtag: '標籤', share_rule: '分享條件', limit_per: '兌換方式', max_gifts: '每次可換幾種', allow_fb: '開放 FB', purge_days: '結束後幾天刪除帳號', purged_at: '帳號刪除時間', created_at: '建立時間', folder_id: '活動資料夾編號', id: '編號', photos_id: '照片資料夾編號', book_id: '活動試算表編號' }],
   days: ['日期', { campaign: '活動名稱', date: '日期', campaign_id: '活動編號', id: '編號' }],
   gifts: ['禮品', { campaign: '活動名稱', name: '禮品', quota: '限量', active: '開放兌換', day_id: '限定日期編號', campaign_id: '活動編號', id: '編號' }],
-  staff: ['工作人員', { campaign: '活動名稱', label: '名稱', active: '可登入', code_hash: '代碼雜湊值', campaign_id: '活動編號', id: '編號' }],
-  entries: ['登記', { at: '登記時間', campaign: '活動名稱', date: '日期', platform: '平台', handle: '帳號', status: '狀態', staff: '工作人員', photo: '照片', method: '登記方式', closed_at: '結束時間', void_reason: '作廢原因', account_key: '帳號代碼', lookalike: '相似代碼', period: '計次期間', campaign_id: '活動編號', request_id: '操作編號', id: '編號' }],
-  redemptions: ['兌換', { at: '兌換時間', campaign: '活動名稱', date: '日期', gift: '禮品', handle: '帳號', staff: '工作人員', undone_at: '復原時間', undone_by: '復原者', gift_id: '禮品編號', entry_id: '登記編號', campaign_id: '活動編號', request_id: '操作編號', id: '編號' }],
-  log: ['紀錄', { at: '時間', date: '日期', campaign: '活動名稱', staff: '工作人員', action: '動作', detail: '說明', entry_id: '登記編號', campaign_id: '活動編號' }],
+  entries: ['登記', { at: '登記時間', campaign: '活動名稱', date: '日期', platform: '平台', handle: '帳號', status: '狀態', photo: '照片', method: '登記方式', closed_at: '結束時間', void_reason: '作廢原因', account_key: '帳號代碼', lookalike: '相似代碼', period: '計次期間', campaign_id: '活動編號', request_id: '操作編號', id: '編號' }],
+  redemptions: ['兌換', { at: '兌換時間', campaign: '活動名稱', date: '日期', gift: '禮品', handle: '帳號', undone_at: '復原時間', gift_id: '禮品編號', entry_id: '登記編號', campaign_id: '活動編號', request_id: '操作編號', id: '編號' }],
+  log: ['紀錄', { at: '時間', date: '日期', campaign: '活動名稱', action: '動作', detail: '說明', entry_id: '登記編號', campaign_id: '活動編號' }],
 };
 const NUMBERS_ = ['max_gifts', 'allow_fb', 'purge_days', 'quota', 'active'];
-const STATS_SHEET_ = '統計';
 
 let cache_ = {};
 const book_ = () => cache_.book || (cache_.book = SpreadsheetApp.openById(PropertiesService.getScriptProperties().getProperty('SHEET_ID')));

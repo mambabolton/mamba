@@ -2,11 +2,9 @@ const root = document.getElementById('admin');
 let key = memory.get('admin');
 let campaigns = [];
 let today = '';
-let links = {};
 let openId = memory.get('campaign');
 let tab = memory.get('tab') || 'stats';
 let creating = false;
-let freshCode = null; // 剛產生的登入代碼，只顯示這一次
 
 const MESSAGES = {
   bad_code: '管理密碼不正確。', busy: '同時有人在操作，請再按一次。', network: '連線中斷，請再試一次。', name_required: '請填寫名稱，最多 60 個字。', bad_number: '數量不正確。',
@@ -106,7 +104,7 @@ function statsView(c) {
   const ended = c.days.length && c.days.at(-1).date < today;
   return [
     el('div', { class: 'totals' }, [r.total, r.people, r.blocked].map((x) => el('div', {}, x[0], el('b', { textContent: x.at(-1).toLocaleString() })))),
-    el('div', { class: 'card' }, el('div', { class: 'actions' }, el('h2', { class: 'grow', textContent: ended ? '最終統計' : '每日統計' }), button('text', '更新', async (e) => { e.currentTarget.disabled = true; await api('stats', 'POST'); load(); }, 'refresh'), link('outlined', '打開試算表', links.sheetUrl)),
+    el('div', { class: 'card' }, el('div', { class: 'actions' }, el('h2', { class: 'grow', textContent: ended ? '最終統計' : '每日統計' }), button('text', '更新', async (e) => { const b = e.currentTarget; b.disabled = true; await act(api('stats', 'POST', { id: c.id })); b.disabled = false; }, 'refresh'), c.bookUrl && link('outlined', '試算表', c.bookUrl), c.folderUrl && link('outlined', '資料夾', c.folderUrl)),
       c.days.length ? el('div', { class: 'scroll' }, el('table', {}, el('thead', {}, el('tr', {}, el('th', { textContent: '禮品' }), el('th', { textContent: '整個活動' }), c.days.map((d) => el('th', {}, dayText(d.date), el('small', { textContent: status(d) }))))),
         el('tbody', {}, r.gifts.map((x) => tr(x)), tr(r.total, 'sum'), tr(r.people), tr(r.blocked)))) : el('p', { class: 'note', textContent: '先新增活動日期，這裡就會出現統計。' })),
   ];
@@ -120,11 +118,6 @@ const TABS = {
     el('div', { class: 'list' }, c.gifts.map((g) => el('div', { class: 'item gift-row' }, form(`gift-${g.id}`, '儲存', (d) => api(`gifts/${g.id}`, 'PUT', { ...giftData(d), active: !!g.active }), field(g.day_id ? `只有 ${dayText(c.days.find((d) => d.id === g.day_id).date)}` : '每天都能換', 'name', g.name, { required: true, maxLength: 60 }), quotaField(g), g.quota && el('p', { class: 'note', textContent: stockText(c, g) })),
       button('text', g.active ? '停止兌換' : '恢復兌換', () => act(api(`gifts/${g.id}`, 'PUT', { name: g.name, quota: g.quota, active: !g.active }))), iconButton('delete', `刪除 ${g.name}`, () => act(api(`gifts/${g.id}`, 'DELETE')))))),
     form(`new-gift-${c.id}`, '新增禮品', (d) => api(`campaigns/${c.id}/gifts`, 'POST', giftData(d)), el('div', { class: 'grid' }, field('禮品名稱', 'name', '', { required: true, maxLength: 60 }), select('哪一天可以換', 'day_id', '', [['', '每天'], ...c.days.map((d) => [d.id, dayText(d.date)])])), quotaField()))]],
-  staff: ['工作人員', (c) => [el('div', { class: 'card' }, el('h2', { textContent: '工作人員' }), el('p', { class: 'note', textContent: '把網址和代碼給工作人員。每個人用自己的代碼登入，權限都相同。' }),
-    el('p', { class: 'newcode' }, '現場網址', el('b', { class: 'url', textContent: links.staffUrl })),
-    freshCode && el('p', { class: 'newcode', role: 'status' }, `${freshCode.label}的登入代碼，只會顯示這一次：`, el('b', { textContent: freshCode.code })),
-    el('div', { class: 'list' }, c.staff.map((s) => el('div', { class: 'item' }, el('span', { textContent: s.label }), s.active ? button('text', '停用', () => act(api(`staff/${s.id}/disable`, 'POST', {}))) : el('span', { class: 'note', textContent: '已停用' })))),
-    form(`new-staff-${c.id}`, '新增並產生代碼', async (d) => { const res = await api(`campaigns/${c.id}/staff`, 'POST', d); if (res.code) freshCode = { label: d.label, code: res.code }; return res; }, field('名稱，例如 A 櫃台', 'label', '', { required: true, maxLength: 60 })))]],
   rules: ['規則', (c) => [el('div', { class: 'card' }, form(`rules-${c.id}`, '儲存規則', (d) => api(`campaigns/${c.id}`, 'PUT', rules(d)), ruleFields(c)))]],
 };
 
@@ -147,7 +140,7 @@ function campaignView(c) {
     b.setAttribute('aria-controls', `panel-${id}`);
     tabs.append(b);
   }
-  return [el('header', { class: 'bar' }, iconButton('arrow_back', '回活動列表', () => { openId = null; freshCode = null; render(); }), el('h1', { textContent: c.name })), tabs, el('p', { id: 'problem', class: 'error', role: 'alert' }), ...panels];
+  return [el('header', { class: 'bar' }, iconButton('arrow_back', '回活動列表', () => { openId = null; render(); }), el('h1', { textContent: c.name })), tabs, el('p', { id: 'problem', class: 'error', role: 'alert' }), ...panels];
 }
 function listView() {
   const span = (c) => (c.days.length ? `${dayText(c.days[0].date)}${c.days.length > 1 ? ` 到 ${dayText(c.days.at(-1).date)}` : ''}` : '還沒有日期');
@@ -155,11 +148,13 @@ function listView() {
   const start = () => { creating = true; render(); };
   if (creating) return [el('header', { class: 'bar' }, iconButton('arrow_back', '回活動列表', () => { creating = false; render(); }), el('h1', { textContent: '建立活動' })),
     el('div', { class: 'card' }, form('new-campaign', '建立', async (d) => { const res = await api('campaigns', 'POST', rules(d)); if (res.id) { openId = res.id; creating = false; tab = 'days'; } return res; }, ruleFields()))];
-  return [el('header', { class: 'bar' }, el('h1', { textContent: '活動管理' }), campaigns.length > 0 && button('primary', '建立活動', start, 'add')),
+  return [el('header', { class: 'bar' }, leave(), el('h1', { textContent: '控制後台' }), campaigns.length > 0 && button('primary', '建立活動', start, 'add')),
     campaigns.length ? el('div', { class: 'campaigns' }, campaigns.map((c) => el('button', { type: 'button', class: 'campaign', onclick: () => { openId = c.id; render(); } }, el('b', { textContent: c.name }), el('span', { class: 'note', textContent: span(c) }),
       el('span', { class: 'note', textContent: `已兌換 ${c.redeemed.reduce((n, r) => n + r.n, 0).toLocaleString()} 份` }), el('span', { class: `chip${state(c) === '進行中' ? ' now' : ''}`, textContent: state(c) }))))
-      : el('div', { class: 'card empty' }, el('img', { src: '{{empty}}', alt: '' }), el('h2', { textContent: '還沒有活動' }), el('p', { class: 'note', textContent: '先建立活動，再加入日期、禮品和工作人員。' }), button('primary', '建立活動', start, 'add'))];
+      : el('div', { class: 'card empty' }, el('img', { src: '{{empty}}', alt: '' }), el('h2', { textContent: '還沒有活動' }), el('p', { class: 'note', textContent: '先建立活動，再加入日期和禮品。' }), button('primary', '建立活動', start, 'add')),
+    el('div', {}, button('text', '這支手機不再記住密碼', () => { key = ''; memory.set('admin', ''); login(); }))];
 }
+const leave = () => iconButton('arrow_back', '回現場畫面', () => onLeaveAdmin());
 function render() {
   memory.set('campaign', openId ?? '');
   const c = campaigns.find((x) => x.id === openId);
@@ -168,14 +163,15 @@ function render() {
 }
 function login(message = '') {
   root.className = 'login';
-  root.replaceChildren(el('h1', { textContent: '活動管理' }), el('form', { onsubmit: (e) => { e.preventDefault(); key = e.target.elements.key.value.trim(); load(); } },
-    el('label', { class: 'field' }, '管理密碼', el('input', { id: 'key', name: 'key', type: 'password', required: true, autocomplete: 'current-password' })), el('p', { class: 'error', role: 'alert', textContent: message }), el('button', { class: 'primary', textContent: '登入' })));
+  root.replaceChildren(el('h1', { textContent: '控制後台' }), el('form', { onsubmit: (e) => { e.preventDefault(); key = e.target.elements.key.value.trim(); load(); } },
+    el('label', { class: 'field' }, '管理密碼', el('input', { id: 'key', name: 'key', type: 'password', required: true, autocomplete: 'current-password' })), el('p', { class: 'error', role: 'alert', textContent: message }), el('button', { class: 'primary', textContent: '登入' }), el('p', { class: 'note', textContent: '登入一次後，這支手機會記得。' })),
+    button('text', '回現場畫面', () => onLeaveAdmin(), 'arrow_back'));
 }
 async function load() {
   const data = await api('campaigns');
   if (data.error) return login(data.error);
   memory.set('admin', key);
-  ({ campaigns, today, ...links } = data);
+  ({ campaigns, today } = data);
   const y = scrollY;
   const unsaved = [...root.querySelectorAll('form[data-dirty]')].map((f) => [f.id, [...f.elements].map((x) => [x.value, x.checked])]);
   render();
@@ -190,4 +186,4 @@ async function load() {
   }
   scrollTo(0, y);
 }
-key ? load() : login();
+openAdmin = () => { if (key) { root.className = 'login'; root.replaceChildren(el('p', { textContent: '正在打開控制後台' })); load(); } else login(); };

@@ -9,22 +9,17 @@
 {{head}}
 </head>
 <body>
-<main id="login" class="login">
+<main id="start" class="login">
   <img src="{{login}}" alt="" width="1200" height="900">
   <h1>限動禮品兌換</h1>
-  <form id="login-form">
-    <label class="field">登入代碼
-      <input id="code" autocomplete="off" autocapitalize="characters" spellcheck="false" required minlength="8">
-    </label>
-    <p class="note">每位工作人員一組，由活動負責人在管理頁的「工作人員」產生後給你。</p>
-    <p id="login-error" class="error" role="alert"></p>
-    <button class="primary">開始</button>
-  </form>
+  <p id="start-text" role="status">正在讀取今天的活動</p>
+  <div id="choices"></div>
+  <button class="text open-admin"><svg class="icon" aria-hidden="true"><use href="#tune"/></svg>控制後台</button>
 </main>
 
 <main id="scan" hidden>
   <header>
-    <div><strong id="campaign"></strong><span id="counter"></span></div>
+    <div><strong id="campaign"></strong><span id="day"></span></div>
     <div id="stats" aria-live="polite"></div>
   </header>
   <p id="low" role="status" hidden></p>
@@ -36,7 +31,13 @@
     <button id="manual" class="tonal"><svg class="icon" aria-hidden="true"><use href="#keyboard"/></svg>FB 或不拍照，直接輸入</button>
   </div>
   <p id="upload" role="status" hidden></p>
+  <nav>
+    <button id="switch" class="text" hidden><svg class="icon" aria-hidden="true"><use href="#calendar_month"/></svg>換活動</button>
+    <button class="text open-admin"><svg class="icon" aria-hidden="true"><use href="#tune"/></svg>控制後台</button>
+  </nav>
 </main>
+
+<main id="admin" hidden></main>
 
 <dialog id="sheet"></dialog>
 {{icons}}

@@ -3,15 +3,19 @@ import { createHash, randomUUID } from 'node:crypto';
 import vm from 'node:vm';
 import { build } from '../scripts/build.mjs';
 
-export function google({ now = () => new Date(), ocrText = () => '' } = {}) {
+export function google({ now = () => new Date(), ocrText = () => '', before: before_ } = {}) {
   let locked = false;
   let guard = false; // 設定完成後，所有寫入都必須在鎖裡
-  const write = () => { if (guard && !locked) throw new Error('沒有取得鎖就寫入試算表'); };
+  const books = new Map();
+  const strict = () => { if (guard && !locked) throw new Error('沒有取得鎖就寫入試算表'); };
+  const makeBook = (id, name) => {
   const sheets = new Map();
+  const write = id === 'book' ? strict : () => {}; // 只有總表需要鎖
   const makeSheet = (name) => {
     const s = { cells: [], formats: [], rows: 1000, cols: 26 };
     const cell = (r, c) => s.cells[r]?.[c] ?? '';
     const sheet = {
+      getName: () => name,
       getLastRow: () => { for (let r = s.cells.length; r > 0; r--) if (s.cells[r - 1]?.some((v) => v !== '' && v !== undefined)) return r; return 0; },
       getMaxRows: () => s.rows, getMaxColumns: () => s.cols,
       insertRowsAfter: (_, n) => { write(); s.rows += n; }, insertColumnsAfter: (_, n) => { s.cols += n; },
@@ -42,17 +46,26 @@ export function google({ now = () => new Date(), ocrText = () => '' } = {}) {
     sheets.set(name, sheet);
     return sheet;
   };
-  const book = {
-    getId: () => 'book', getUrl: () => 'https://docs.google.com/spreadsheets/d/book', setSpreadsheetTimeZone() {},
-    getSheetByName: (n) => sheets.get(n) ?? null, insertSheet: (n) => makeSheet(n),
+    makeSheet('工作表1');
+    const table = (n) => { const s = sheets.get(n); const last = s?.getLastRow(); return last ? s.getRange(1, 1, last, s.getMaxColumns()).getDisplayValues() : []; };
+    const book = {
+      id, name, trashed: false, table, sheets, getId: () => id, setSpreadsheetTimeZone() {}, setTrashed(v) { book.trashed = v; }, setName(v) { book.name = v; }, moveTo(f) { book.parent = f; },
+      getSheetByName: (n) => sheets.get(n) ?? null, insertSheet: (n) => makeSheet(n), getSheets: () => [...sheets.values()],
+      deleteSheet: (s) => { if (sheets.size < 2) throw new Error('不能刪除最後一個分頁'); sheets.delete(s.getName()); },
+    };
+    books.set(id, book);
+    return book;
   };
+  const book = makeBook('book', '限動兌換');
   const props = new Map();
   const folders = new Map();
   const makeFolder = (name) => {
-    const f = { id: randomUUID(), name, files: [], trashed: false };
+    const f = { id: randomUUID(), name, files: [], trashed: false, access: 'PRIVATE' };
+    f.getName = () => f.name; f.isTrashed = () => f.trashed; f.getSharingAccess = () => f.access;
+    f.setName = (v) => { f.name = v; return f; }; f.moveTo = (to) => { f.parent = to; return f; };
     f.getId = () => f.id;
     f.setTrashed = (v) => { f.trashed = v; };
-    f.createFolder = makeFolder;
+    f.createFolder = (n) => { const made = makeFolder(n); made.parent = f; return made; };
     f.createFile = (blob) => { f.files.push(blob); return { getUrl: () => `https://drive.google.com/file/${f.files.length}` }; };
     folders.set(f.id, f);
     return f;
@@ -61,12 +74,12 @@ export function google({ now = () => new Date(), ocrText = () => '' } = {}) {
   const triggers = [];
   const temp = new Set();
   let uiOpen = true;
-  const chain = () => new Proxy({}, { get: (_, k) => (k === 'create' ? () => triggers.push({ getHandlerFunction: () => 'daily' }) : () => chain()) });
+  const chain = (name) => new Proxy({}, { get: (_, k) => (k === 'create' ? () => triggers.push({ getHandlerFunction: () => name }) : () => chain(name)) });
   class FakeDate extends Date { constructor(...a) { if (a.length) super(...a); else super(+now()); } }
   const env = {
     console: { error() {} }, Date: FakeDate,
-    SpreadsheetApp: { openById: () => book, getActiveSpreadsheet: () => book, flush() {}, getUi: () => { if (!uiOpen) throw new Error('網頁裡沒有試算表介面'); return { ButtonSet: {}, alert: (...a) => alerts.push(a.join('\n')) }; } },
-    PropertiesService: { getScriptProperties: () => ({ getProperty: (k) => props.get(k) ?? null, setProperty: (k, v) => props.set(k, v) }) },
+    SpreadsheetApp: { openById: (id) => books.get(id), create: (n) => makeBook(randomUUID(), n), getActiveSpreadsheet: () => book, flush() {}, getUi: () => { if (!uiOpen) throw new Error('網頁裡沒有試算表介面'); return { ButtonSet: {}, alert: (...a) => alerts.push(a.join('\n')) }; } },
+    PropertiesService: { getScriptProperties: () => ({ getProperty: (k) => props.get(k) ?? null, setProperty: (k, v) => props.set(k, v), deleteProperty: (k) => props.delete(k), getProperties: () => Object.fromEntries(props) }) },
     LockService: { getScriptLock: () => ({ tryLock: () => { if (locked) throw new Error('重複取得鎖'); locked = true; return true; }, releaseLock: () => { locked = false; } }) },
     Utilities: {
       DigestAlgorithm: {}, Charset: {}, getUuid: randomUUID,
@@ -74,23 +87,26 @@ export function google({ now = () => new Date(), ocrText = () => '' } = {}) {
       formatDate: (d) => new Date(+d + 8 * 3_600_000).toISOString().slice(0, 19).replace('T', ' '),
       base64Decode: (t) => Buffer.from(t, 'base64'), newBlob: (bytes, type, name) => ({ bytes, type, name }),
     },
-    DriveApp: { getFolderById: (id) => folders.get(id), createFolder: makeFolder },
+    DriveApp: {
+      Access: { PRIVATE: 'PRIVATE' }, getFolderById: (id) => folders.get(id), getFileById: (id) => books.get(id), createFolder: makeFolder,
+      getFoldersByName: (n) => { const list = [...folders.values()].filter((f) => f.name === n); return { hasNext: () => list.length > 0, next: () => list.shift() }; },
+    },
     Drive: { Files: { create: () => { const id = randomUUID(); temp.add(id); return { id }; }, remove: (id) => temp.delete(id) } },
     DocumentApp: { openById: () => ({ getBody: () => ({ getText: () => ocrText() }) }) },
-    ScriptApp: { getProjectTriggers: () => triggers, newTrigger: chain, getService: () => ({ getUrl: () => 'https://script.google.com/macros/s/demo/exec' }) },
+    ScriptApp: { getProjectTriggers: () => triggers, newTrigger: chain },
   };
   const context = vm.createContext(env);
   const before = new Set(Object.keys(context));
   vm.runInContext(build()['Code.gs'], context);
   const publicFunctions = Object.keys(context).filter((k) => !before.has(k) && !k.endsWith('_')).sort();
-  context.setup();
-  guard = true;
-  uiOpen = false;
+  before_?.({ book, makeFolder, props });
+  const setup = () => { guard = false; uiOpen = true; context.setup(); guard = true; uiOpen = false; };
+  setup();
   return {
-    env: context, publicFunctions, props, folders, alerts, temp, sheets,
+    env: context, publicFunctions, props, folders, books, triggers, alerts, temp, setup,
     adminKey: props.get('ADMIN_KEY'),
     api: (req) => JSON.parse(context.api(JSON.parse(JSON.stringify(req)))),
-    table: (name) => { const s = sheets.get(name); const n = s.getLastRow(); return n ? s.getRange(1, 1, n, s.getMaxColumns()).getDisplayValues() : []; },
+    table: book.table,
     get locked() { return locked; },
   };
 }

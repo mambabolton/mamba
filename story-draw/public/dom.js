@@ -30,8 +30,10 @@ const server = (req) => new Promise((done) => {
     .withFailureHandler(() => finish({ error: 'network' }))
     .api(req);
 });
-/** 有些瀏覽器會擋內嵌網頁的儲存空間；擋住時只是重新整理後要再登入。 */
+/** 有些瀏覽器會擋內嵌網頁的儲存空間；擋住時只是重新整理後要再選一次活動、再輸入一次密碼。 */
 const memory = {
-  get(k) { try { return sessionStorage.getItem(k) ?? ''; } catch { return ''; } },
-  set(k, v) { try { sessionStorage.setItem(k, v); } catch { /* 不儲存 */ } },
+  get(k) { try { return localStorage.getItem(k) ?? ''; } catch { return ''; } },
+  set(k, v) { try { localStorage.setItem(k, v); } catch { /* 不儲存 */ } },
 };
+let openAdmin; // 打開控制後台，由 admin.js 設定
+let onLeaveAdmin; // 回到現場畫面，由 main.js 設定

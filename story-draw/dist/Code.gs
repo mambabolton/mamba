@@ -1,19 +1,18 @@
-// 由 npm run build 產生，請改 src/ 裡的檔案。版本 1.0.1
+// 由 npm run build 產生，請改 src/ 裡的檔案。版本 1.1.0
 
 // 把試算表的每個分頁當成一張資料表。欄位標題用中文，方便直接打開看。
-// 名稱結尾是底線的函式，網頁無法直接呼叫；沒有底線的函式任何人都叫得到，只能有 main.gs 裡那幾個。
+// 名稱結尾是底線的函式，網頁無法直接呼叫；沒有底線的函式任何人都叫得到，只能有 7-main.gs 裡那幾個。
+// 這份總表放所有活動的資料，程式也綁在這裡；給人看的是每場活動資料夾裡的試算表（見 5-activity.gs）。
 
 const TABLES_ = {
-  campaigns: ['活動', { name: '活動名稱', official_ig: 'IG 帳號', hashtag: '標籤', share_rule: '分享條件', limit_per: '兌換方式', max_gifts: '每次可換幾種', allow_fb: '開放 FB', purge_days: '結束後幾天刪除帳號', purged_at: '帳號刪除時間', created_at: '建立時間', folder_id: '照片資料夾編號', id: '編號' }],
+  campaigns: ['活動', { name: '活動名稱', official_ig: 'IG 帳號', hashtag: '標籤', share_rule: '分享條件', limit_per: '兌換方式', max_gifts: '每次可換幾種', allow_fb: '開放 FB', purge_days: '結束後幾天刪除帳號', purged_at: '帳號刪除時間', created_at: '建立時間', folder_id: '活動資料夾編號', id: '編號', photos_id: '照片資料夾編號', book_id: '活動試算表編號' }],
   days: ['日期', { campaign: '活動名稱', date: '日期', campaign_id: '活動編號', id: '編號' }],
   gifts: ['禮品', { campaign: '活動名稱', name: '禮品', quota: '限量', active: '開放兌換', day_id: '限定日期編號', campaign_id: '活動編號', id: '編號' }],
-  staff: ['工作人員', { campaign: '活動名稱', label: '名稱', active: '可登入', code_hash: '代碼雜湊值', campaign_id: '活動編號', id: '編號' }],
-  entries: ['登記', { at: '登記時間', campaign: '活動名稱', date: '日期', platform: '平台', handle: '帳號', status: '狀態', staff: '工作人員', photo: '照片', method: '登記方式', closed_at: '結束時間', void_reason: '作廢原因', account_key: '帳號代碼', lookalike: '相似代碼', period: '計次期間', campaign_id: '活動編號', request_id: '操作編號', id: '編號' }],
-  redemptions: ['兌換', { at: '兌換時間', campaign: '活動名稱', date: '日期', gift: '禮品', handle: '帳號', staff: '工作人員', undone_at: '復原時間', undone_by: '復原者', gift_id: '禮品編號', entry_id: '登記編號', campaign_id: '活動編號', request_id: '操作編號', id: '編號' }],
-  log: ['紀錄', { at: '時間', date: '日期', campaign: '活動名稱', staff: '工作人員', action: '動作', detail: '說明', entry_id: '登記編號', campaign_id: '活動編號' }],
+  entries: ['登記', { at: '登記時間', campaign: '活動名稱', date: '日期', platform: '平台', handle: '帳號', status: '狀態', photo: '照片', method: '登記方式', closed_at: '結束時間', void_reason: '作廢原因', account_key: '帳號代碼', lookalike: '相似代碼', period: '計次期間', campaign_id: '活動編號', request_id: '操作編號', id: '編號' }],
+  redemptions: ['兌換', { at: '兌換時間', campaign: '活動名稱', date: '日期', gift: '禮品', handle: '帳號', undone_at: '復原時間', gift_id: '禮品編號', entry_id: '登記編號', campaign_id: '活動編號', request_id: '操作編號', id: '編號' }],
+  log: ['紀錄', { at: '時間', date: '日期', campaign: '活動名稱', action: '動作', detail: '說明', entry_id: '登記編號', campaign_id: '活動編號' }],
 };
 const NUMBERS_ = ['max_gifts', 'allow_fb', 'purge_days', 'quota', 'active'];
-const STATS_SHEET_ = '統計';
 
 let cache_ = {};
 const book_ = () => cache_.book || (cache_.book = SpreadsheetApp.openById(PropertiesService.getScriptProperties().getProperty('SHEET_ID')));
@@ -182,23 +181,23 @@ const STATE_ = { [OPEN_]: 'registered', [DONE_]: 'completed', [VOID_]: 'voided' 
 const REQUEST_ID_ = /^[\w-]{8,64}$/;
 const MAX_PHOTOS_ = 3;
 
-/** 用代碼找出工作人員、活動與今天的日期。 */
-function staffFor_(code) {
-  if (String(code || '').trim().length < 8) return null;
-  const hash = hash_(code);
-  const staff = find_('staff', (s) => s.code_hash === hash && s.active === 1);
-  const campaign = staff && find_('campaigns', (c) => c.id === staff.campaign_id && !c.purged_at);
-  if (!campaign) return null;
-  return { staff, campaign, day: find_('days', (d) => d.campaign_id === campaign.id && d.date === today_()) };
+/** 找出手機選的活動與今天的日期。現場頁不用登入，拿到網址的人都能使用。 */
+function whoFor_(campaignId) {
+  const campaign = find_('campaigns', (c) => c.id === campaignId && !c.purged_at);
+  return campaign && { campaign, day: find_('days', (d) => d.campaign_id === campaign.id && d.date === today_()) };
 }
+/** 今天開放的活動。只有一場時，手機會直接進入。 */
+const openToday_ = () => rows_('campaigns').filter((c) => !c.purged_at && find_('days', (d) => d.campaign_id === c.id && d.date === today_())).map((c) => ({ id: c.id, name: c.name }));
 const period_ = (who) => (who.campaign.limit_per === 'day' ? who.day.date : '*');
-const log_ = (who, action, entryId, detail) =>
-  append_('log', { at: now_(), date: today_(), campaign: who.campaign.name, staff: who.staff.label, action, detail, entry_id: entryId, campaign_id: who.campaign.id });
+function log_(who, action, entryId, detail) {
+  append_('log', { at: now_(), date: today_(), campaign: who.campaign.name, action, detail, entry_id: entryId, campaign_id: who.campaign.id });
+  touch_(who.campaign.id);
+}
 
 const activeRedemptions_ = (test) => rows_('redemptions').filter((r) => !r.undone_at && test(r));
 const entryView_ = (e) => ({
-  id: e.id, platform: e.platform === 'FB' ? 'fb' : 'ig', display_handle: e.handle, status: STATE_[e.status], registered_at: e.at, day: e.date, counter: e.staff,
-  redeemed: activeRedemptions_((r) => r.entry_id === e.id).map((r) => ({ id: r.id, gift_id: r.gift_id, name: r.gift, redeemed_at: r.at, counter: r.staff })),
+  id: e.id, platform: e.platform === 'FB' ? 'fb' : 'ig', display_handle: e.handle, status: STATE_[e.status], registered_at: e.at, day: e.date,
+  redeemed: activeRedemptions_((r) => r.entry_id === e.id).map((r) => ({ id: r.id, gift_id: r.gift_id, name: r.gift, redeemed_at: r.at })),
 });
 const entryById_ = (who, id) => find_('entries', (e) => e.id === id && e.campaign_id === who.campaign.id);
 
@@ -245,7 +244,7 @@ function register_(who, req) {
   }
   const id = Utilities.getUuid();
   append_('entries', {
-    at: now_(), campaign: who.campaign.name, date: who.day.date, platform: account.platform.toUpperCase(), handle: account.displayHandle, status: OPEN_, staff: who.staff.label,
+    at: now_(), campaign: who.campaign.name, date: who.day.date, platform: account.platform.toUpperCase(), handle: account.displayHandle, status: OPEN_,
     method: req.method === 'photo' ? '拍照' : '手動', account_key: account.accountKey, lookalike: lookalikeKey_(account.accountKey), period: period_(who), campaign_id: who.campaign.id, request_id: req.request_id, id,
   });
   log_(who, '登記', id);
@@ -269,7 +268,7 @@ function redeem_(who, req) {
   if (mine.some((r) => r.gift_id === gift.id)) return refuse('already_redeemed');
   if (gift.quota !== null && activeRedemptions_((r) => r.gift_id === gift.id).length >= gift.quota) return refuse('sold_out');
 
-  append_('redemptions', { at: now_(), campaign: who.campaign.name, date: who.day.date, gift: gift.name, handle: entry.handle, staff: who.staff.label, gift_id: gift.id, entry_id: entry.id, campaign_id: who.campaign.id, request_id: req.request_id, id: Utilities.getUuid() });
+  append_('redemptions', { at: now_(), campaign: who.campaign.name, date: who.day.date, gift: gift.name, handle: entry.handle, gift_id: gift.id, entry_id: entry.id, campaign_id: who.campaign.id, request_id: req.request_id, id: Utilities.getUuid() });
   if (mine.length + 1 >= who.campaign.max_gifts) patch_('entries', entry, { status: DONE_, closed_at: now_() });
   log_(who, '兌換', entry.id, gift.name);
   return { entry: entryView_(entry) };
@@ -288,7 +287,7 @@ function undo_(who, req) {
   const redemption = activeRedemptions_((r) => r.id === req.id && r.campaign_id === who.campaign.id)[0];
   if (!redemption) return { error: 'not_found' };
   const entry = entryById_(who, redemption.entry_id);
-  patch_('redemptions', redemption, { undone_at: now_(), undone_by: who.staff.label });
+  patch_('redemptions', redemption, { undone_at: now_() });
   if (entry.status === DONE_) patch_('entries', entry, { status: OPEN_, closed_at: null });
   log_(who, '復原', entry.id, redemption.gift);
   return { entry: entryView_(entry) };
@@ -306,10 +305,10 @@ function voidEntry_(who, req) {
 }
 
 function me_(who) {
-  const { campaign, staff, day } = who;
+  const { campaign, day } = who;
   const today = (r) => r.campaign_id === campaign.id && day && r.date === day.date;
   return {
-    campaign: campaign.name, day: day && day.date, counter: staff.label, allowFb: !!campaign.allow_fb, maxGifts: campaign.max_gifts,
+    campaign: campaign.name, day: day && day.date, allowFb: !!campaign.allow_fb, maxGifts: campaign.max_gifts,
     share: { rule: campaign.share_rule, need: [campaign.official_ig && `@${campaign.official_ig}`, campaign.hashtag && `#${campaign.hashtag}`].filter(Boolean) },
     gifts: rows_('gifts').filter((g) => g.campaign_id === campaign.id && g.active === 1 && day && (!g.day_id || g.day_id === day.id))
       .map((g) => ({ id: g.id, name: g.name, remaining: g.quota === null ? null : Math.max(0, g.quota - activeRedemptions_((r) => r.gift_id === g.id).length) })),
@@ -321,11 +320,12 @@ const STAFF_READ_ = { me: () => ({}), check: check_, ocr: ocr_, photo: photo_ };
 const STAFF_WRITE_ = { register: register_, redeem: redeem_, complete: complete_, undo: undo_, void: voidEntry_ };
 
 function staffApi_(req) {
+  if (req.route === 'start') return { campaigns: openToday_() };
   const work = STAFF_READ_[req.route] || STAFF_WRITE_[req.route];
   if (!work) return { error: 'not_found' };
   const run = () => {
-    const who = staffFor_(req.code);
-    if (!who) return { error: 'bad_code' };
+    const who = whoFor_(req.campaign_id);
+    if (!who) return { error: 'bad_campaign' };
     const result = work(who, req);
     // 每次回應都附上最新的人數與剩餘份數，手機不必再多問一次。
     return req.route === 'ocr' || req.route === 'photo' ? result : Object.assign({ me: me_(who) }, result);
@@ -342,14 +342,6 @@ function photoBlob_(req, name) {
   return Utilities.newBlob(Utilities.base64Decode(data), 'image/jpeg', name);
 }
 
-function campaignFolder_(campaign) {
-  if (campaign.folder_id) return DriveApp.getFolderById(campaign.folder_id);
-  const root = DriveApp.getFolderById(PropertiesService.getScriptProperties().getProperty('FOLDER_ID'));
-  const folder = root.createFolder(campaign.name);
-  patch_('campaigns', campaign, { folder_id: folder.getId() });
-  return folder;
-}
-
 /** 登記成功後才上傳，不讓粉絲等。失敗時登記仍然有效。 */
 function photo_(who, req) {
   const entry = entryById_(who, req.id);
@@ -358,12 +350,13 @@ function photo_(who, req) {
   if (!blob) return { error: 'bad_photo' };
   const count = (e) => (e.photo ? e.photo.split('\n').length : 0);
   if (count(entry) >= MAX_PHOTOS_) return { error: 'too_many_photos' };
-  const folder = who.campaign.folder_id ? campaignFolder_(who.campaign) : locked_(() => campaignFolder_(staffFor_(req.code).campaign));
-  if (folder.error) return folder;
-  const url = folder.createFile(blob).getUrl();
+  const place = who.campaign.photos_id ? who.campaign : locked_(() => place_(whoFor_(req.campaign_id).campaign));
+  if (place.error) return place;
+  const url = DriveApp.getFolderById(place.photos_id).createFile(blob).getUrl();
   return locked_(() => {
     const fresh = entryById_(who, req.id);
     patch_('entries', fresh, { photo: [fresh.photo, url].filter(Boolean).join('\n') });
+    touch_(who.campaign.id);
     return { ok: true };
   });
 }
@@ -405,6 +398,89 @@ function readScreen_(text, campaign) {
   if (campaign.hashtag) checks.push({ label: `#${campaign.hashtag}`, found: all.replace(/[ \t]/g, '').includes(`#${plain_(campaign.hashtag)}`) });
   const met = !checks.length || (campaign.share_rule === 'all' ? checks.every((c) => c.found) : checks.some((c) => c.found));
   return { account, ownStory, checks, met };
+}
+
+// 每場活動在雲端硬碟裡有自己的資料夾，放照片和一份試算表。
+// 試算表是總表的副本，方便查看與分享；判斷能不能領只看總表，所以改動副本不會影響現場。
+
+const ROOT_NAME_ = '02. 社群貼文判讀';
+const CHANGED_ = 'CHANGED:';
+const touch_ = (campaignId) => PropertiesService.getScriptProperties().setProperty(CHANGED_ + campaignId, '1');
+
+/** 找到放所有活動的資料夾，沒有就建立。同名的有好幾個、又不知道是哪一個時，回傳 null。 */
+function rootFolder_(currentId) {
+  const found = [];
+  for (const it = DriveApp.getFoldersByName(ROOT_NAME_); it.hasNext();) {
+    const folder = it.next();
+    if (!folder.isTrashed()) found.push(folder);
+  }
+  if (!found.length) return DriveApp.createFolder(ROOT_NAME_);
+  return found.find((f) => f.getId() === currentId) || (found.length === 1 ? found[0] : null);
+}
+
+const bookName_ = (c) => `${c.name} 兌換紀錄`;
+/** 建立活動的資料夾、照片資料夾與試算表。中途失敗時，下次從沒做完的地方繼續。要在鎖裡執行。 */
+function place_(c) {
+  if (!c.folder_id) {
+    const root = DriveApp.getFolderById(PropertiesService.getScriptProperties().getProperty('FOLDER_ID'));
+    const made = root.createFolder(c.name);
+    if (c.photos_id) DriveApp.getFolderById(c.photos_id).setName('照片').moveTo(made); // 1.0 版建立的照片資料夾
+    patch_('campaigns', c, { folder_id: made.getId() });
+  }
+  const folder = DriveApp.getFolderById(c.folder_id);
+  if (!c.photos_id && !c.purged_at) patch_('campaigns', c, { photos_id: folder.createFolder('照片').getId() });
+  if (!c.book_id) {
+    const book = SpreadsheetApp.create(bookName_(c));
+    book.setSpreadsheetTimeZone('Asia/Taipei');
+    DriveApp.getFileById(book.getId()).moveTo(folder);
+    patch_('campaigns', c, { book_id: book.getId() });
+  }
+  return c;
+}
+function rename_(c) {
+  if (c.folder_id) DriveApp.getFolderById(c.folder_id).setName(c.name);
+  if (c.book_id) DriveApp.getFileById(c.book_id).setName(bookName_(c));
+}
+
+/** 每日與整個活動的統計：每一列是禮品，每一欄是日期。 */
+function statsTable_(c) {
+  const sum = (rows, test) => rows.filter(test).reduce((n, r) => n + r.n, 0);
+  const every = () => true;
+  const line = (name, rows, test) => [name, sum(rows, test)].concat(c.days.map((d) => sum(rows, (r) => r.date === d.date && test(r))));
+  return [['禮品', '整個活動'].concat(c.days.map((d) => d.date))].concat(
+    c.gifts.map((g) => line(g.name, c.redeemed, (r) => r.gift_id === g.id)),
+    [line('兌換總數', c.redeemed, every), line('登記人次', c.entries, every), line('擋下重複', c.blocked, every)]);
+}
+
+/** 把一場活動的最新資料寫進它的試算表。先取消記號再讀資料，途中有人登記時，下一次會再更新。 */
+function syncCampaign_(id) {
+  const props = PropertiesService.getScriptProperties();
+  props.deleteProperty(CHANGED_ + id);
+  try {
+    cache_ = {};
+    let c = find_('campaigns', (x) => x.id === id);
+    if (!c) return;
+    if (!c.book_id || !c.folder_id) c = locked_(() => place_(find_('campaigns', (x) => x.id === id)));
+    if (c.error) throw new Error(c.error);
+    const list = (table, keys) => [keys.map((k) => TABLES_[table][1][k])].concat(rows_(table).filter((r) => r.campaign_id === id).map((r) => keys.map((k) => r[k])));
+    const book = SpreadsheetApp.openById(c.book_id);
+    copy_(book, '統計', statsTable_(campaignView_(c)).concat([[], [`更新時間：${now_()}`]]));
+    copy_(book, '登記', list('entries', ['at', 'platform', 'handle', 'status', 'method', 'photo', 'closed_at', 'void_reason']));
+    copy_(book, '兌換', list('redemptions', ['at', 'gift', 'handle', 'undone_at']));
+    book.getSheets().filter((s) => /^(工作表|Sheet) ?1$/.test(s.getName())).forEach((s) => book.deleteSheet(s)); // 新試算表附的空白分頁
+  } catch (e) {
+    touch_(id);
+    throw e;
+  }
+}
+function copy_(book, name, table) {
+  const sheet = book.getSheetByName(name) || book.insertSheet(name);
+  const width = Math.max.apply(null, table.map((r) => r.length));
+  if (width > sheet.getMaxColumns()) sheet.insertColumnsAfter(sheet.getMaxColumns(), width - sheet.getMaxColumns());
+  sheet.clearContents();
+  put_(sheet, 1, table.map((r) => r.map(cell_).concat(Array(width - r.length).fill(''))));
+  sheet.getRange(1, 1, 1, width).setFontWeight('bold');
+  sheet.setFrozenRows(1);
 }
 
 // 管理頁使用的功能，以管理密碼登入。
@@ -453,37 +529,19 @@ function campaignView_(c) {
   return Object.assign(pick(c, ['id', 'name', 'official_ig', 'hashtag', 'share_rule', 'limit_per', 'max_gifts', 'allow_fb', 'purge_days', 'purged_at']), {
     days: of('days').map((d) => pick(d, ['id', 'date'])).sort((a, b) => (a.date < b.date ? -1 : 1)),
     gifts: of('gifts').map((g) => pick(g, ['id', 'day_id', 'name', 'quota', 'active'])),
-    staff: of('staff').map((s) => pick(s, ['id', 'label', 'active'])),
+    folderUrl: c.folder_id && `https://drive.google.com/drive/folders/${c.folder_id}`,
+    bookUrl: c.book_id && `https://docs.google.com/spreadsheets/d/${c.book_id}/edit`,
     redeemed: tally_(of('redemptions').filter((r) => !r.undone_at), ['gift_id', 'date']),
     entries: tally_(of('entries').filter((e) => e.status !== VOID_), ['date']),
     blocked: tally_(of('log').filter((l) => l.action === BLOCKED_), ['date']),
   });
 }
 
-/** 把每日與整個活動的統計寫到「統計」分頁。每天午夜後自動執行，管理頁按「更新」時也會執行。 */
-function writeStats_() {
-  const table = [];
-  rows_('campaigns').slice().reverse().map(campaignView_).forEach((c) => {
-    const sum = (rows, test) => rows.filter(test).reduce((n, r) => n + r.n, 0);
-    const line = (name, rows, test) => [name, sum(rows, test)].concat(c.days.map((d) => sum(rows, (r) => r.date === d.date && test(r))));
-    const every = () => true;
-    table.push([c.name], ['', '整個活動'].concat(c.days.map((d) => d.date)));
-    c.gifts.forEach((g) => table.push(line(g.name, c.redeemed, (r) => r.gift_id === g.id)));
-    table.push(line('兌換總數', c.redeemed, every), line('登記人次', c.entries, every), line('擋下重複', c.blocked, every), ['']);
-  });
-  const sheet = book_().getSheetByName(STATS_SHEET_);
-  sheet.clearContents();
-  table.push([`更新時間：${now_()}`]);
-  const width = Math.max.apply(null, table.map((r) => r.length));
-  if (width > sheet.getMaxColumns()) sheet.insertColumnsAfter(sheet.getMaxColumns(), width - sheet.getMaxColumns());
-  put_(sheet, 1, table.map((r) => r.map(cell_).concat(Array(width - r.length).fill(''))));
-}
-
 function adminApi_(req) {
   const key = PropertiesService.getScriptProperties().getProperty('ADMIN_KEY') || '';
   if (key.length < 16 || hash_(req.code || '') !== hash_(key)) return { error: 'bad_code' };
   try {
-    return req.method === 'GET' ? adminRoute_(req) : locked_(() => adminRoute_(req));
+    return req.method === 'GET' || req.path === 'stats' ? adminRoute_(req) : locked_(() => adminRoute_(req));
   } catch (e) {
     if (e.invalid) return { error: e.invalid };
     throw e;
@@ -493,25 +551,33 @@ function adminApi_(req) {
 function adminRoute_(req) {
   const body = req.body || {};
   const [kind, id, sub] = String(req.path || '').split('/');
-  const get = (table) => find_(table, (r) => r.id === id) || invalid_('not_found');
+  const get = (table) => {
+    const row = find_(table, (r) => r.id === id) || invalid_('not_found');
+    touch_(row.campaign_id || row.id);
+    return row;
+  };
   const uses = (table, test) => rows_(table).some(test);
   const ok = { ok: true };
   switch (`${req.method} ${kind}${id ? '/:id' : ''}${sub ? `/${sub}` : ''}`) {
     case 'GET campaigns':
-      return { today: today_(), staffUrl: ScriptApp.getService().getUrl(), sheetUrl: book_().getUrl(), campaigns: rows_('campaigns').slice().reverse().map(campaignView_) };
+      return { today: today_(), campaigns: rows_('campaigns').slice().reverse().map(campaignView_) };
     case 'POST stats':
-      writeStats_();
+      syncCampaign_(body.id); // 會自己排隊，不佔住現場手機的時間
       return ok;
     case 'POST campaigns': {
       const row = Object.assign(campaignFields_(body), { id: Utilities.getUuid(), created_at: now_() });
       append_('campaigns', row);
+      touch_(row.id);
+      try { place_(find_('campaigns', (c) => c.id === row.id)); } catch (e) { console.error('place_failed', e && e.stack); } // 稍後的自動更新會再試
       return { id: row.id };
     }
     case 'PUT campaigns/:id': {
       const fields = campaignFields_(body);
       const old = get('campaigns');
       if ((old.limit_per !== fields.limit_per || old.max_gifts !== fields.max_gifts) && uses('entries', (e) => e.campaign_id === id)) invalid_('rules_locked');
+      const renamed = old.name !== fields.name;
       patch_('campaigns', old, fields);
+      if (renamed) try { rename_(old); } catch (e) { console.error('rename_failed'); }
       return ok;
     }
     case 'POST campaigns/:id/days': {
@@ -543,15 +609,6 @@ function adminRoute_(req) {
       remove_('gifts', gift);
       return ok;
     }
-    case 'POST campaigns/:id/staff': {
-      const campaign = get('campaigns');
-      const code = newCode_(12);
-      append_('staff', { campaign: campaign.name, label: text_(body.label), active: 1, code_hash: hash_(code), campaign_id: id, id: Utilities.getUuid() });
-      return { code }; // 只在建立時顯示一次
-    }
-    case 'POST staff/:id/disable':
-      patch_('staff', get('staff'), { active: 0 });
-      return ok;
     default:
       return { error: 'not_found' };
   }
@@ -559,17 +616,14 @@ function adminRoute_(req) {
 
 // 對外入口。這個檔案裡的函式沒有底線，任何打開網頁的人都能呼叫，所以不可回傳密碼或名單。
 
-const VERSION_ = '1.0.1';
+const VERSION_ = '1.1.0';
 
-/** 網頁：網址加上 ?page=admin 是管理頁，其他都是現場頁。 */
-function doGet(e) {
-  const admin = !!e && !!e.parameter && e.parameter.page === 'admin';
-  return HtmlService.createHtmlOutputFromFile(admin ? 'admin' : 'index')
-    .setTitle(admin ? '活動管理' : '限動禮品兌換')
-    .addMetaTag('viewport', 'width=device-width, initial-scale=1');
+/** 網頁。現場畫面與控制後台是同一頁，用按鈕切換。 */
+function doGet() {
+  return HtmlService.createHtmlOutputFromFile('index').setTitle('限動禮品兌換').addMetaTag('viewport', 'width=device-width, initial-scale=1');
 }
 
-/** 網頁唯一呼叫的功能，每次都要帶代碼或管理密碼。 */
+/** 網頁唯一呼叫的功能，控制後台的功能每次都要帶管理密碼。 */
 function api(req) {
   let result;
   try {
@@ -588,7 +642,7 @@ function onOpen() {
   SpreadsheetApp.getUi().createMenu('限動兌換').addItem('第一次設定', 'setup').addItem('顯示管理密碼', 'showPassword').addToUi();
 }
 
-/** 建立分頁、照片資料夾、管理密碼與每日排程。重複執行不會清掉資料，也不會換密碼。 */
+/** 建立分頁、活動資料夾、管理密碼與自動排程。重複執行不會清掉資料，也不會換密碼。 */
 function setup() {
   const ui = SpreadsheetApp.getUi(); // 從網頁呼叫時會在這裡失敗，不會往下執行
   const book = SpreadsheetApp.getActiveSpreadsheet();
@@ -596,19 +650,39 @@ function setup() {
   Object.values(TABLES_).forEach(([name, columns]) => {
     const sheet = book.getSheetByName(name) || book.insertSheet(name);
     const titles = Object.values(columns);
+    rearrange_(sheet, titles);
     if (titles.length > sheet.getMaxColumns()) sheet.insertColumnsAfter(sheet.getMaxColumns(), titles.length - sheet.getMaxColumns());
     sheet.getRange(1, 1, 1, titles.length).setValues([titles]).setFontWeight('bold');
     sheet.setFrozenRows(1);
   });
-  if (!book.getSheetByName(STATS_SHEET_)) book.insertSheet(STATS_SHEET_, 0);
+  // 1.0 版的分頁：統計改放在各活動的試算表，工作人員代碼已取消
+  const unused = [book.getSheetByName('統計'), book.getSheetByName('工作人員')].filter((s) => s && (s.getName() === '統計' || s.getLastRow() < 2));
+  unused.forEach((s) => book.deleteSheet(s));
   const props = PropertiesService.getScriptProperties();
   props.setProperty('SHEET_ID', book.getId());
-  if (!props.getProperty('FOLDER_ID')) props.setProperty('FOLDER_ID', DriveApp.createFolder('限動兌換照片').getId());
+  const root = rootFolder_(props.getProperty('FOLDER_ID'));
+  if (!root) return ui.alert('找到兩個以上同名的資料夾', `雲端硬碟裡有好幾個「${ROOT_NAME_}」。請只留一個用這個名稱，再執行一次「第一次設定」。`, ui.ButtonSet.OK);
+  props.setProperty('FOLDER_ID', root.getId());
   if (!props.getProperty('ADMIN_KEY')) props.setProperty('ADMIN_KEY', newCode_(16));
-  if (!ScriptApp.getProjectTriggers().some((t) => t.getHandlerFunction() === 'daily')) {
-    ScriptApp.newTrigger('daily').timeBased().everyDays(1).atHour(0).inTimezone('Asia/Taipei').create();
-  }
-  ui.alert('設定完成', `管理密碼：${props.getProperty('ADMIN_KEY')}\n\n之後可在「限動兌換」選單再次查看。`, ui.ButtonSet.OK);
+  const has = (name) => ScriptApp.getProjectTriggers().some((t) => t.getHandlerFunction() === name);
+  if (!has('daily')) ScriptApp.newTrigger('daily').timeBased().everyDays(1).atHour(0).inTimezone('Asia/Taipei').create();
+  if (!has('sync')) ScriptApp.newTrigger('sync').timeBased().everyMinutes(5).create();
+  cache_ = {};
+  rows_('campaigns').filter((c) => !c.purged_at).forEach((c) => touch_(c.id));
+  const shared = root.getSharingAccess() === DriveApp.Access.PRIVATE ? '' : '\n\n注意：這個資料夾目前拿到連結就能打開，裡面會有粉絲的帳號和照片。現場手機不需要共用也能使用，建議把「一般存取權」改成「限制」。';
+  ui.alert('設定完成', `活動資料夾：${root.getName()}\n管理密碼：${props.getProperty('ADMIN_KEY')}\n\n密碼之後可在「限動兌換」選單再次查看。${shared}`, ui.ButtonSet.OK);
+}
+
+/** 更新程式後欄位可能增減，依標題把原有資料搬到正確的欄位。 */
+function rearrange_(sheet, titles) {
+  const last = sheet.getLastRow();
+  if (last < 2) return sheet.clearContents();
+  const [old, ...data] = sheet.getRange(1, 1, last, sheet.getMaxColumns()).getDisplayValues();
+  if (titles.every((t, i) => old[i] === t) && old.slice(titles.length).every((t) => !t)) return;
+  const from = titles.map((t) => old.indexOf(t));
+  sheet.clearContents();
+  if (titles.length > sheet.getMaxColumns()) sheet.insertColumnsAfter(sheet.getMaxColumns(), titles.length - sheet.getMaxColumns());
+  put_(sheet, 2, data.map((row) => from.map((i) => cell_(i < 0 ? '' : row[i]))));
 }
 
 function showPassword() {
@@ -616,7 +690,7 @@ function showPassword() {
   ui.alert('管理密碼', PropertiesService.getScriptProperties().getProperty('ADMIN_KEY') || '請先執行「第一次設定」。', ui.ButtonSet.OK);
 }
 
-/** 每天午夜後自動執行：寫入統計，並清除到期活動的帳號與照片。重複執行結果相同。 */
+/** 每天午夜後自動執行：更新活動試算表，並清除到期活動的帳號與照片。重複執行結果相同。 */
 function daily() {
   locked_(() => {
     rows_('campaigns').filter((c) => !c.purged_at).forEach((c) => {
@@ -625,9 +699,20 @@ function daily() {
       const mine = (r) => r.campaign_id === c.id;
       patchAll_('entries', mine, (e) => ({ handle: null, account_key: `purged:${e.id}`, lookalike: `purged:${e.id}`, photo: null, void_reason: null }));
       patchAll_('redemptions', mine, () => ({ handle: null }));
-      if (c.folder_id) DriveApp.getFolderById(c.folder_id).setTrashed(true);
-      patch_('campaigns', c, { purged_at: now_() });
+      // 整份試算表換新，舊的版本記錄裡才不會留著帳號
+      if (c.photos_id) DriveApp.getFolderById(c.photos_id).setTrashed(true);
+      if (c.book_id) DriveApp.getFileById(c.book_id).setTrashed(true);
+      patch_('campaigns', c, { purged_at: now_(), photos_id: null, book_id: null });
+      touch_(c.id);
     });
-    writeStats_();
+    rows_('campaigns').filter((c) => !c.purged_at).forEach((c) => touch_(c.id));
+  });
+  sync();
+}
+
+/** 每 5 分鐘自動執行：有變動的活動，把最新資料寫進它自己的試算表。 */
+function sync() {
+  Object.keys(PropertiesService.getScriptProperties().getProperties()).filter((k) => k.startsWith(CHANGED_)).forEach((k) => {
+    try { syncCampaign_(k.slice(CHANGED_.length)); } catch (e) { console.error('sync_failed', e && e.stack); }
   });
 }

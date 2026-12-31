@@ -25,7 +25,7 @@ const server = createServer(async (req, res) => {
     return res.end(g.env.api(JSON.parse(body)));
   }
   res.setHeader('content-type', 'text/html; charset=utf-8');
-  res.end(files[req.url.includes('page=admin') ? 'admin.html' : 'index.html'].replace('<head>', `<head>${STUB}`));
+  res.end(files['index.html'].replace('<head>', `<head>${STUB}`));
 }).listen(PORT);
 const ADMIN_KEY = g.adminKey;
 let browser;
@@ -33,15 +33,12 @@ try {
   browser = await chromium.launch();
   const photo = await takePhoto(browser, dir);
   const errors = [];
-  const open = async (code) => {
+  const open = async () => {
     const context = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, reducedMotion: 'reduce' });
     const page = await context.newPage();
     page.setDefaultTimeout(10_000);
     page.on('pageerror', (e) => errors.push(e.message));
     await page.goto(URL_);
-    await page.screenshot({ path: join(dir, '0-login.png') });
-    await page.fill('#code', code);
-    await page.click('text=開始');
     await page.waitForSelector('#scan:not([hidden])');
     return page;
   };
@@ -61,7 +58,12 @@ try {
   const m = await (await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2 })).newPage();
   m.setDefaultTimeout(10_000);
   m.on('pageerror', (e) => errors.push(e.message));
-  await m.goto(`${URL_}/?page=admin`);
+  await m.goto(URL_);
+  await m.waitForSelector('text=今天沒有活動');
+  await m.screenshot({ path: join(dir, '0-start.png') });
+  await m.click('#start .open-admin');
+  await m.waitForSelector('#key');
+  await m.screenshot({ path: join(dir, '0b-password.png') });
   await m.fill('#key', ADMIN_KEY);
   await m.click('text=登入');
   await m.waitForSelector('text=還沒有活動');
@@ -100,19 +102,11 @@ try {
     await m.waitForFunction((n) => document.querySelectorAll('.gift-row').length === n, i + 1);
   }
   await m.screenshot({ path: join(dir, '9-admin-gifts.png') });
-  await go('工作人員');
-  const codes = {};
-  for (const label of ['A 櫃台', 'B 櫃台']) {
-    await m.fill('#panel-staff [name=label]', label);
-    await m.click('button:text-is("新增並產生代碼")');
-    await m.waitForSelector(`.newcode:has-text("${label}")`);
-    codes[label] = await m.textContent('.newcode[role=status] b');
-  }
   await go('規則');
   assert.equal(await m.inputValue('[name=purge_days]'), '14', '新增其他資料不會清掉尚未儲存的內容');
   assert(await m.isChecked('[name=limit_per][value=day]') && await m.isChecked('[name=share_rule][value=all]'), '規則有存下來');
 
-  const [a, b] = [await open(codes['A 櫃台']), await open(codes['B 櫃台'])];
+  const [a, b] = [await open(), await open()];
   const gift = async (page, name) => { await page.click(`.gift:has-text("${name}")`); await page.click(`.gift.armed:has-text("${name}")`); };
 
   await snap(a, '1-home');
@@ -204,11 +198,40 @@ try {
   await m.screenshot({ path: join(dir, '5-admin.png') });
   await m.setViewportSize({ width: 1100, height: 760 });
   await m.screenshot({ path: join(dir, '6-admin-wide.png') });
-  assert.equal(await m.getAttribute('text=打開試算表', 'href'), 'https://docs.google.com/spreadsheets/d/book');
-  assert.ok(g.table('統計').some((r) => r.slice(0, 4).join() === '簽名海報,1,1,0'));
-  const folder = [...g.folders.values()].find((f) => f.name === '新專輯簽唱會');
+  const own = [...g.books.values()].find((b) => b.name === '新專輯簽唱會 兌換紀錄');
+  assert.ok((await m.getAttribute('a:text-is("試算表")', 'href')).includes(own.id));
+  assert.ok((await m.getAttribute('a:text-is("資料夾")', 'href')).includes(own.parent.id));
+  assert.ok(own.table('統計').some((r) => r.slice(0, 4).join() === '簽名海報,1,1,0'));
+  const folder = [...g.folders.values()].find((f) => f.parent === own.parent);
   const saved = Object.fromEntries(['some.fan_01', 'late.fan', 'new.fan'].map((n) => [n, folder.files.filter((f) => f.name.includes(n)).length]));
   assert.deepEqual(saved, { 'some.fan_01': 1, 'late.fan': 1, 'new.fan': 2 }, '重拍的照片不存，補拍個人檔案時兩張都存');
+
+  // 從後台回到現場；重新打開後台不用再輸入密碼；同一天有兩場時可以選
+  await m.setViewportSize({ width: 390, height: 844 });
+  await m.click('[aria-label=回活動列表]');
+  await m.screenshot({ path: join(dir, '6b-list.png') });
+  await m.click('[aria-label=回現場畫面]');
+  await m.waitForSelector('#scan:not([hidden])');
+  assert(await m.isHidden('#switch'), '只有一場活動時不用選');
+  await m.click('#scan .open-admin');
+  await m.click('button:has-text("建立活動")');
+  await m.fill('[name=name]', '第二場活動');
+  await m.click('button:text-is("建立")');
+  await m.waitForSelector('h1:text-is("第二場活動")');
+  await go('日期');
+  await m.fill('[name=from]', taipei(0));
+  await m.click('button:text-is("新增日期")');
+  await m.waitForSelector('.day');
+  await m.click('[aria-label=回活動列表]');
+  await m.click('[aria-label=回現場畫面]');
+  await m.waitForSelector('#scan:not([hidden])');
+  await m.click('#switch');
+  await m.waitForSelector('text=選擇現在的活動');
+  await m.screenshot({ path: join(dir, '0c-choose.png') });
+  await m.click('#choices button:has-text("第二場活動")');
+  await m.waitForSelector('#campaign:text-is("第二場活動")');
+  await m.reload();
+  await m.waitForSelector('#campaign:text-is("第二場活動")');
 
   await b.context().setOffline(true);
   await b.click('#manual');

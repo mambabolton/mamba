@@ -8,23 +8,23 @@ const STATE_ = { [OPEN_]: 'registered', [DONE_]: 'completed', [VOID_]: 'voided' 
 const REQUEST_ID_ = /^[\w-]{8,64}$/;
 const MAX_PHOTOS_ = 3;
 
-/** 用代碼找出工作人員、活動與今天的日期。 */
-function staffFor_(code) {
-  if (String(code || '').trim().length < 8) return null;
-  const hash = hash_(code);
-  const staff = find_('staff', (s) => s.code_hash === hash && s.active === 1);
-  const campaign = staff && find_('campaigns', (c) => c.id === staff.campaign_id && !c.purged_at);
-  if (!campaign) return null;
-  return { staff, campaign, day: find_('days', (d) => d.campaign_id === campaign.id && d.date === today_()) };
+/** 找出手機選的活動與今天的日期。現場頁不用登入，拿到網址的人都能使用。 */
+function whoFor_(campaignId) {
+  const campaign = find_('campaigns', (c) => c.id === campaignId && !c.purged_at);
+  return campaign && { campaign, day: find_('days', (d) => d.campaign_id === campaign.id && d.date === today_()) };
 }
+/** 今天開放的活動。只有一場時，手機會直接進入。 */
+const openToday_ = () => rows_('campaigns').filter((c) => !c.purged_at && find_('days', (d) => d.campaign_id === c.id && d.date === today_())).map((c) => ({ id: c.id, name: c.name }));
 const period_ = (who) => (who.campaign.limit_per === 'day' ? who.day.date : '*');
-const log_ = (who, action, entryId, detail) =>
-  append_('log', { at: now_(), date: today_(), campaign: who.campaign.name, staff: who.staff.label, action, detail, entry_id: entryId, campaign_id: who.campaign.id });
+function log_(who, action, entryId, detail) {
+  append_('log', { at: now_(), date: today_(), campaign: who.campaign.name, action, detail, entry_id: entryId, campaign_id: who.campaign.id });
+  touch_(who.campaign.id);
+}
 
 const activeRedemptions_ = (test) => rows_('redemptions').filter((r) => !r.undone_at && test(r));
 const entryView_ = (e) => ({
-  id: e.id, platform: e.platform === 'FB' ? 'fb' : 'ig', display_handle: e.handle, status: STATE_[e.status], registered_at: e.at, day: e.date, counter: e.staff,
-  redeemed: activeRedemptions_((r) => r.entry_id === e.id).map((r) => ({ id: r.id, gift_id: r.gift_id, name: r.gift, redeemed_at: r.at, counter: r.staff })),
+  id: e.id, platform: e.platform === 'FB' ? 'fb' : 'ig', display_handle: e.handle, status: STATE_[e.status], registered_at: e.at, day: e.date,
+  redeemed: activeRedemptions_((r) => r.entry_id === e.id).map((r) => ({ id: r.id, gift_id: r.gift_id, name: r.gift, redeemed_at: r.at })),
 });
 const entryById_ = (who, id) => find_('entries', (e) => e.id === id && e.campaign_id === who.campaign.id);
 
@@ -71,7 +71,7 @@ function register_(who, req) {
   }
   const id = Utilities.getUuid();
   append_('entries', {
-    at: now_(), campaign: who.campaign.name, date: who.day.date, platform: account.platform.toUpperCase(), handle: account.displayHandle, status: OPEN_, staff: who.staff.label,
+    at: now_(), campaign: who.campaign.name, date: who.day.date, platform: account.platform.toUpperCase(), handle: account.displayHandle, status: OPEN_,
     method: req.method === 'photo' ? '拍照' : '手動', account_key: account.accountKey, lookalike: lookalikeKey_(account.accountKey), period: period_(who), campaign_id: who.campaign.id, request_id: req.request_id, id,
   });
   log_(who, '登記', id);
@@ -95,7 +95,7 @@ function redeem_(who, req) {
   if (mine.some((r) => r.gift_id === gift.id)) return refuse('already_redeemed');
   if (gift.quota !== null && activeRedemptions_((r) => r.gift_id === gift.id).length >= gift.quota) return refuse('sold_out');
 
-  append_('redemptions', { at: now_(), campaign: who.campaign.name, date: who.day.date, gift: gift.name, handle: entry.handle, staff: who.staff.label, gift_id: gift.id, entry_id: entry.id, campaign_id: who.campaign.id, request_id: req.request_id, id: Utilities.getUuid() });
+  append_('redemptions', { at: now_(), campaign: who.campaign.name, date: who.day.date, gift: gift.name, handle: entry.handle, gift_id: gift.id, entry_id: entry.id, campaign_id: who.campaign.id, request_id: req.request_id, id: Utilities.getUuid() });
   if (mine.length + 1 >= who.campaign.max_gifts) patch_('entries', entry, { status: DONE_, closed_at: now_() });
   log_(who, '兌換', entry.id, gift.name);
   return { entry: entryView_(entry) };
@@ -114,7 +114,7 @@ function undo_(who, req) {
   const redemption = activeRedemptions_((r) => r.id === req.id && r.campaign_id === who.campaign.id)[0];
   if (!redemption) return { error: 'not_found' };
   const entry = entryById_(who, redemption.entry_id);
-  patch_('redemptions', redemption, { undone_at: now_(), undone_by: who.staff.label });
+  patch_('redemptions', redemption, { undone_at: now_() });
   if (entry.status === DONE_) patch_('entries', entry, { status: OPEN_, closed_at: null });
   log_(who, '復原', entry.id, redemption.gift);
   return { entry: entryView_(entry) };
@@ -132,10 +132,10 @@ function voidEntry_(who, req) {
 }
 
 function me_(who) {
-  const { campaign, staff, day } = who;
+  const { campaign, day } = who;
   const today = (r) => r.campaign_id === campaign.id && day && r.date === day.date;
   return {
-    campaign: campaign.name, day: day && day.date, counter: staff.label, allowFb: !!campaign.allow_fb, maxGifts: campaign.max_gifts,
+    campaign: campaign.name, day: day && day.date, allowFb: !!campaign.allow_fb, maxGifts: campaign.max_gifts,
     share: { rule: campaign.share_rule, need: [campaign.official_ig && `@${campaign.official_ig}`, campaign.hashtag && `#${campaign.hashtag}`].filter(Boolean) },
     gifts: rows_('gifts').filter((g) => g.campaign_id === campaign.id && g.active === 1 && day && (!g.day_id || g.day_id === day.id))
       .map((g) => ({ id: g.id, name: g.name, remaining: g.quota === null ? null : Math.max(0, g.quota - activeRedemptions_((r) => r.gift_id === g.id).length) })),
@@ -147,11 +147,12 @@ const STAFF_READ_ = { me: () => ({}), check: check_, ocr: ocr_, photo: photo_ };
 const STAFF_WRITE_ = { register: register_, redeem: redeem_, complete: complete_, undo: undo_, void: voidEntry_ };
 
 function staffApi_(req) {
+  if (req.route === 'start') return { campaigns: openToday_() };
   const work = STAFF_READ_[req.route] || STAFF_WRITE_[req.route];
   if (!work) return { error: 'not_found' };
   const run = () => {
-    const who = staffFor_(req.code);
-    if (!who) return { error: 'bad_code' };
+    const who = whoFor_(req.campaign_id);
+    if (!who) return { error: 'bad_campaign' };
     const result = work(who, req);
     // 每次回應都附上最新的人數與剩餘份數，手機不必再多問一次。
     return req.route === 'ocr' || req.route === 'photo' ? result : Object.assign({ me: me_(who) }, result);

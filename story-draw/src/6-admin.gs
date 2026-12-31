@@ -44,37 +44,19 @@ function campaignView_(c) {
   return Object.assign(pick(c, ['id', 'name', 'official_ig', 'hashtag', 'share_rule', 'limit_per', 'max_gifts', 'allow_fb', 'purge_days', 'purged_at']), {
     days: of('days').map((d) => pick(d, ['id', 'date'])).sort((a, b) => (a.date < b.date ? -1 : 1)),
     gifts: of('gifts').map((g) => pick(g, ['id', 'day_id', 'name', 'quota', 'active'])),
-    staff: of('staff').map((s) => pick(s, ['id', 'label', 'active'])),
+    folderUrl: c.folder_id && `https://drive.google.com/drive/folders/${c.folder_id}`,
+    bookUrl: c.book_id && `https://docs.google.com/spreadsheets/d/${c.book_id}/edit`,
     redeemed: tally_(of('redemptions').filter((r) => !r.undone_at), ['gift_id', 'date']),
     entries: tally_(of('entries').filter((e) => e.status !== VOID_), ['date']),
     blocked: tally_(of('log').filter((l) => l.action === BLOCKED_), ['date']),
   });
 }
 
-/** 把每日與整個活動的統計寫到「統計」分頁。每天午夜後自動執行，管理頁按「更新」時也會執行。 */
-function writeStats_() {
-  const table = [];
-  rows_('campaigns').slice().reverse().map(campaignView_).forEach((c) => {
-    const sum = (rows, test) => rows.filter(test).reduce((n, r) => n + r.n, 0);
-    const line = (name, rows, test) => [name, sum(rows, test)].concat(c.days.map((d) => sum(rows, (r) => r.date === d.date && test(r))));
-    const every = () => true;
-    table.push([c.name], ['', '整個活動'].concat(c.days.map((d) => d.date)));
-    c.gifts.forEach((g) => table.push(line(g.name, c.redeemed, (r) => r.gift_id === g.id)));
-    table.push(line('兌換總數', c.redeemed, every), line('登記人次', c.entries, every), line('擋下重複', c.blocked, every), ['']);
-  });
-  const sheet = book_().getSheetByName(STATS_SHEET_);
-  sheet.clearContents();
-  table.push([`更新時間：${now_()}`]);
-  const width = Math.max.apply(null, table.map((r) => r.length));
-  if (width > sheet.getMaxColumns()) sheet.insertColumnsAfter(sheet.getMaxColumns(), width - sheet.getMaxColumns());
-  put_(sheet, 1, table.map((r) => r.map(cell_).concat(Array(width - r.length).fill(''))));
-}
-
 function adminApi_(req) {
   const key = PropertiesService.getScriptProperties().getProperty('ADMIN_KEY') || '';
   if (key.length < 16 || hash_(req.code || '') !== hash_(key)) return { error: 'bad_code' };
   try {
-    return req.method === 'GET' ? adminRoute_(req) : locked_(() => adminRoute_(req));
+    return req.method === 'GET' || req.path === 'stats' ? adminRoute_(req) : locked_(() => adminRoute_(req));
   } catch (e) {
     if (e.invalid) return { error: e.invalid };
     throw e;
@@ -84,25 +66,33 @@ function adminApi_(req) {
 function adminRoute_(req) {
   const body = req.body || {};
   const [kind, id, sub] = String(req.path || '').split('/');
-  const get = (table) => find_(table, (r) => r.id === id) || invalid_('not_found');
+  const get = (table) => {
+    const row = find_(table, (r) => r.id === id) || invalid_('not_found');
+    touch_(row.campaign_id || row.id);
+    return row;
+  };
   const uses = (table, test) => rows_(table).some(test);
   const ok = { ok: true };
   switch (`${req.method} ${kind}${id ? '/:id' : ''}${sub ? `/${sub}` : ''}`) {
     case 'GET campaigns':
-      return { today: today_(), staffUrl: ScriptApp.getService().getUrl(), sheetUrl: book_().getUrl(), campaigns: rows_('campaigns').slice().reverse().map(campaignView_) };
+      return { today: today_(), campaigns: rows_('campaigns').slice().reverse().map(campaignView_) };
     case 'POST stats':
-      writeStats_();
+      syncCampaign_(body.id); // 會自己排隊，不佔住現場手機的時間
       return ok;
     case 'POST campaigns': {
       const row = Object.assign(campaignFields_(body), { id: Utilities.getUuid(), created_at: now_() });
       append_('campaigns', row);
+      touch_(row.id);
+      try { place_(find_('campaigns', (c) => c.id === row.id)); } catch (e) { console.error('place_failed', e && e.stack); } // 稍後的自動更新會再試
       return { id: row.id };
     }
     case 'PUT campaigns/:id': {
       const fields = campaignFields_(body);
       const old = get('campaigns');
       if ((old.limit_per !== fields.limit_per || old.max_gifts !== fields.max_gifts) && uses('entries', (e) => e.campaign_id === id)) invalid_('rules_locked');
+      const renamed = old.name !== fields.name;
       patch_('campaigns', old, fields);
+      if (renamed) try { rename_(old); } catch (e) { console.error('rename_failed'); }
       return ok;
     }
     case 'POST campaigns/:id/days': {
@@ -134,15 +124,6 @@ function adminRoute_(req) {
       remove_('gifts', gift);
       return ok;
     }
-    case 'POST campaigns/:id/staff': {
-      const campaign = get('campaigns');
-      const code = newCode_(12);
-      append_('staff', { campaign: campaign.name, label: text_(body.label), active: 1, code_hash: hash_(code), campaign_id: id, id: Utilities.getUuid() });
-      return { code }; // 只在建立時顯示一次
-    }
-    case 'POST staff/:id/disable':
-      patch_('staff', get('staff'), { active: 0 });
-      return ok;
     default:
       return { error: 'not_found' };
   }

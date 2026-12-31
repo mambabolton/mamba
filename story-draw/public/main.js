@@ -1,6 +1,6 @@
 const $ = (id) => document.getElementById(id);
 const sheet = $('sheet');
-let code = memory.get('code');
+let campaign = memory.get('today'); // 這支手機選的活動
 let info = null;
 let photos = []; // 這位粉絲的照片，登記成功後存進雲端硬碟
 let onRefresh = null; // 選禮品的畫面開著時，用來更新剩餘份數
@@ -9,7 +9,7 @@ const VERY_LOW = 2;
 let shareSeen = false; // 粉絲已出示限動，第二張只補拍帳號時沿用
 
 const MESSAGES = {
-  bad_code: '代碼不正確或已停用。',
+  bad_campaign: '這場活動已經結束。',
   network: '連線中斷，請勿放行。恢復連線後再試一次。',
   busy: '同時有人在操作，請再按一次。',
   already_redeemed: '這個禮品剛才已經換過了。',
@@ -27,8 +27,8 @@ const MESSAGES = {
 const say = (key) => MESSAGES[key] ?? '發生問題，請再試一次。';
 
 async function api(route, body = {}) {
-  const data = await server({ ...body, route, code });
-  if (data.error === 'bad_code') logout(say('bad_code'));
+  const data = await server({ ...body, route, campaign_id: campaign });
+  if (data.error === 'bad_campaign') { if (sheet.open) sheet.close(); start(); }
   if (data.me) apply(data.me);
   return data;
 }
@@ -54,7 +54,7 @@ const time = (at) => `${Number(at.slice(5, 7))}/${Number(at.slice(8, 10))} ${clo
 function apply(data) {
   info = data;
   $('campaign').textContent = data.campaign;
-  $('counter').textContent = `${data.day ? dayText(data.day) : '今天不是活動日'}，${data.counter}`;
+  $('day').textContent = data.day ? dayText(data.day) : '今天不是活動日';
   $('stats').textContent = `今日登記 ${data.stats.today}\n今日兌換 ${data.stats.redeemed}`;
   const low = data.gifts.filter((g) => g.remaining !== null && g.remaining <= LOW);
   $('low').hidden = !low.length;
@@ -63,30 +63,42 @@ function apply(data) {
 }
 
 // 其他工作人員兌換後，人數與剩餘份數每 20 秒更新一次，選禮品的畫面開著時也會更新。
-setInterval(() => { if (code && !document.hidden && !$('scan').hidden) api('me'); }, 20_000);
+setInterval(async () => {
+  if (document.hidden || $('scan').hidden) return;
+  await api('me');
+  if (!info.day && !sheet.open && !$('scan').hidden) start(); // 過了午夜，活動已結束
+}, 20_000);
 
-function logout(message = '') {
-  memory.set('code', '');
-  code = '';
-  if (sheet.open) sheet.close();
-  $('scan').hidden = true;
-  $('login').hidden = false;
-  $('login-error').textContent = message;
+function view(id) { for (const x of ['start', 'scan', 'admin']) $(x).hidden = x !== id; }
+
+/** 讀取今天的活動：只有一場就直接進入，有好幾場時讓人選，選過會記得。 */
+async function start() {
+  view('start');
+  $('start-text').textContent = '正在讀取今天的活動';
+  $('choices').replaceChildren();
+  const data = await server({ route: 'start' });
+  if ($('start').hidden) return; // 讀取時已經打開控制後台
+  const list = data.campaigns ?? [];
+  $('switch').hidden = list.length < 2;
+  const chosen = list.length === 1 ? list[0] : list.find((c) => c.id === campaign);
+  if (chosen) return enter(chosen.id);
+  $('start-text').textContent = data.error ? '連線中斷，請再試一次。' : list.length ? '選擇現在的活動' : '今天沒有活動。請到控制後台建立活動，並加入今天的日期。';
+  $('choices').replaceChildren(...(list.length ? list.map((c) => button(c.name, () => enter(c.id), 'tonal')) : [button('重新讀取', start)]));
 }
-
-async function enter() {
-  const submit = $('login-form').querySelector('button');
-  submit.disabled = true;
-  $('login-error').textContent = '';
+async function enter(id) {
+  campaign = id;
+  $('start-text').textContent = '正在打開活動';
+  $('choices').replaceChildren();
   const data = await api('me');
-  submit.disabled = false;
-  if (data.error) { if (data.error !== 'bad_code') $('login-error').textContent = say(data.error); return; }
-  memory.set('code', code);
-  $('login').hidden = true;
-  $('scan').hidden = false;
+  if ($('start').hidden || data.error === 'bad_campaign') return;
+  if (data.error) { $('start-text').textContent = '連線中斷，請再試一次。'; $('choices').replaceChildren(button('重新讀取', start)); return; }
+  memory.set('today', id);
   hint();
+  view('scan');
 }
-$('login-form').addEventListener('submit', (e) => { e.preventDefault(); code = $('code').value.trim().toUpperCase(); enter(); });
+$('switch').addEventListener('click', () => { campaign = ''; start(); });
+for (const b of document.querySelectorAll('.open-admin')) b.addEventListener('click', () => { view('admin'); openAdmin(); });
+onLeaveAdmin = start;
 
 /** 縮到長邊 1568，手機畫面上的小字仍清楚，上傳也快。 */
 function toCanvas(bitmap) {
@@ -116,13 +128,14 @@ function photoView(url) {
 let uploading = 0;
 async function upload(entryId, list) {
   const status = $('upload');
+  const from = campaign; // 上傳途中換了活動也不受影響
   let failed = 0;
   uploading += list.length;
   if (list.length) { status.hidden = false; status.textContent = '照片上傳中，請先不要關閉網頁'; }
   for (const photo of list) {
     let res = { error: 'busy' };
     // 連線中斷時照片可能已經存好，所以只在伺服器忙線時重送，避免重複。
-    for (let i = 0; i < 3 && res.error === 'busy'; i++) res = await server({ route: 'photo', code, id: entryId, photo });
+    for (let i = 0; i < 3 && res.error === 'busy'; i++) res = await server({ route: 'photo', campaign_id: from, id: entryId, photo });
     if (res.error) failed += 1;
   }
   uploading -= list.length;
@@ -136,12 +149,12 @@ function present(r, ctx) {
   if (r.state === 'campaign_not_open') return show(verdict('plain', '現在不能登記', say(r.state)), button('返回', next));
   if (['official_account', 'platform_closed'].includes(r.state)) return show(verdict('plain', '不是粉絲的帳號', say(r.state)), crop, button('更正帳號', () => identify('ig', '', crop, ctx.seen)), button('返回', next, 'quiet'));
   if (r.state === 'already_drawn') {
-    return show(verdict('stop', '已經領過', `${dayText(r.entry.day)}登記，${clock(r.entry.registered_at)}，${r.entry.counter}`), el('p', { class: 'handle', textContent: r.handle }), crop,
+    return show(verdict('stop', '已經領過', `${dayText(r.entry.day)}登記，${clock(r.entry.registered_at)}`), el('p', { class: 'handle', textContent: r.handle }), crop,
       ...redeemedList(r.entry), button('下一位', next), button('帳號打錯了，更正', edit, 'quiet'), corrections(r.entry));
   }
   if (r.state === 'registered') {
     const some = r.entry.redeemed.length > 0;
-    return show(verdict('wait', some ? '還有禮品可換' : '已登記，還沒領', `${dayText(r.entry.day)}登記，${clock(r.entry.registered_at)}，${r.entry.counter}。${some ? '' : '確認他還沒領過，再繼續。'}`), el('p', { class: 'handle', textContent: r.handle }), crop,
+    return show(verdict('wait', some ? '還有禮品可換' : '已登記，還沒領', `${dayText(r.entry.day)}登記，${clock(r.entry.registered_at)}。${some ? '' : '確認他還沒領過，再繼續。'}`), el('p', { class: 'handle', textContent: r.handle }), crop,
       button('查看禮品', () => coupon(r.entry)), button('返回', next, 'quiet'));
   }
 
@@ -168,7 +181,7 @@ function present(r, ctx) {
   show(
     similar ? verdict('wait', '有很像的帳號領過', '逐字比對，可能是同一個人。') : verdict('go', '可以領', '先核對帳號，再登記。'),
     el('p', { class: 'handle', textContent: r.handle }), crop,
-    ...(r.similar ?? []).map((s) => el('p', { class: 'note' }, '領過的是 ', el('b', { textContent: s.display_handle }), `（${time(s.registered_at)}，${s.counter}）`)),
+    ...(r.similar ?? []).map((s) => el('p', { class: 'note' }, '領過的是 ', el('b', { textContent: s.display_handle }), `（${time(s.registered_at)}）`)),
     seen && seen.checks.length > 0 && el('div', { class: 'need' }, seen.checks.map((c) => el('span', { class: `chip${c.found ? ' yes' : ''}` }, icon(c.found ? 'check_circle' : 'help'), `${c.label} ${c.found ? '有' : '沒看到'}`))),
     seen && !seen.met && el('p', { class: 'warn', textContent: `這場活動要有 ${need.join(joiner)}。照片上沒讀到，請再看一次粉絲的畫面。` }),
     similar && el('label', { class: 'check' }, same, el('span', { textContent: '我比對過，是不同的帳號' })),
@@ -196,7 +209,7 @@ function identify(platform, value = '', crop = null, seen = null) {
     message.textContent = '';
     const res = await api('check', { platform: select.value, account: input.value });
     submit.disabled = false;
-    if (!code || !form.isConnected) return;
+    if (!form.isConnected) return;
     if (res.error || ['unreadable', 'platform_closed', 'official_account'].includes(res.state)) { message.textContent = say(res.error ?? res.reason ?? res.state); return; }
     present({ ...res, account_input: input.value }, { crop, seen });
   } }, el('label', { class: 'field' }, '平台', select), el('label', { class: 'field' }, '帳號或個人檔案網址', input), note, message, submit);
@@ -215,7 +228,7 @@ function identify(platform, value = '', crop = null, seen = null) {
 }
 $('manual').addEventListener('click', () => identify(info.allowFb ? 'fb' : 'ig'));
 
-const redeemedList = (entry) => entry.redeemed.map((g) => el('p', { class: 'used' }, icon('check_circle'), el('span', {}, el('b', { textContent: g.name }), `已兌換，${time(g.redeemed_at)}，${g.counter}`)));
+const redeemedList = (entry) => entry.redeemed.map((g) => el('p', { class: 'used' }, icon('check_circle'), el('span', {}, el('b', { textContent: g.name }), `已兌換，${time(g.redeemed_at)}`)));
 
 /** 兌換券：點禮品、再按一次確認，就標記為已兌換。 */
 function coupon(entry, notice = '') {
@@ -281,4 +294,4 @@ function corrections(entry) {
   return el('details', {}, el('summary', { textContent: '按錯了，要更正' }), el('div', { class: 'tools' }, message, ...undo, !undo.length && form));
 }
 
-if (code) enter();
+start();

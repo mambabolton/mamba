@@ -7,14 +7,6 @@ function photoBlob_(req, name) {
   return Utilities.newBlob(Utilities.base64Decode(data), 'image/jpeg', name);
 }
 
-function campaignFolder_(campaign) {
-  if (campaign.folder_id) return DriveApp.getFolderById(campaign.folder_id);
-  const root = DriveApp.getFolderById(PropertiesService.getScriptProperties().getProperty('FOLDER_ID'));
-  const folder = root.createFolder(campaign.name);
-  patch_('campaigns', campaign, { folder_id: folder.getId() });
-  return folder;
-}
-
 /** 登記成功後才上傳，不讓粉絲等。失敗時登記仍然有效。 */
 function photo_(who, req) {
   const entry = entryById_(who, req.id);
@@ -23,12 +15,13 @@ function photo_(who, req) {
   if (!blob) return { error: 'bad_photo' };
   const count = (e) => (e.photo ? e.photo.split('\n').length : 0);
   if (count(entry) >= MAX_PHOTOS_) return { error: 'too_many_photos' };
-  const folder = who.campaign.folder_id ? campaignFolder_(who.campaign) : locked_(() => campaignFolder_(staffFor_(req.code).campaign));
-  if (folder.error) return folder;
-  const url = folder.createFile(blob).getUrl();
+  const place = who.campaign.photos_id ? who.campaign : locked_(() => place_(whoFor_(req.campaign_id).campaign));
+  if (place.error) return place;
+  const url = DriveApp.getFolderById(place.photos_id).createFile(blob).getUrl();
   return locked_(() => {
     const fresh = entryById_(who, req.id);
     patch_('entries', fresh, { photo: [fresh.photo, url].filter(Boolean).join('\n') });
+    touch_(who.campaign.id);
     return { ok: true };
   });
 }
